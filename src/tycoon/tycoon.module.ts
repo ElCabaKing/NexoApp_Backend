@@ -12,10 +12,11 @@ import {
 import { CurrentUser } from '../auth/auth.decorators.js';
 import { MembersOnly } from '../auth/members-only.guard.js';
 import { UuidParam } from '../common/uuid-param.js';
+import { NotificationsModule } from '../notifications/notifications.module.js';
 import type { UserView } from '../users/user.view.js';
 import { BAG_ITEMS, type BagItem, keysOf, type Upgrade, UPGRADES } from './catalog.js';
 import { CryptoDice, Dice } from './dice.js';
-import { ActionDto, AutoSellDto, OpenBoxDto, TapDto } from './tycoon.dto.js';
+import { ActionDto, AutoSellDto, BadgeDto, OpenBoxDto, TapDto } from './tycoon.dto.js';
 import { TycoonService } from './tycoon.service.js';
 
 const oneOf = <K extends string>(keys: readonly K[]) =>
@@ -35,6 +36,17 @@ export class TycoonController {
   @Get('leaderboard')
   leaderboard() {
     return this.tycoon.leaderboard();
+  }
+
+  @Get('badges')
+  badges() {
+    return this.tycoon.badges();
+  }
+
+  @Post('badge')
+  @HttpCode(200)
+  chooseBadge(@CurrentUser() user: UserView, @Body() { revision, badge }: BadgeDto) {
+    return this.tycoon.chooseBadge(user.id, revision, badge);
   }
 
   @Post('collect')
@@ -99,6 +111,7 @@ export class TycoonController {
 }
 
 @Module({
+  imports: [NotificationsModule],
   controllers: [TycoonController],
   providers: [TycoonService, { provide: Dice, useClass: CryptoDice }],
 })

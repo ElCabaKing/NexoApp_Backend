@@ -55,6 +55,7 @@ describe('Nexo Tycoon', () => {
       income: 2,
       unitId: res.body.state.units[0].id,
       sold: null,
+      unlocked: null,
     });
     expect(res.body.state).toMatchObject({
       guaranteed: false,
@@ -294,6 +295,7 @@ describe('Nexo Tycoon', () => {
         income: 2,
         unitId: null,
         sold: 1800,
+        unlocked: null,
       });
       expect(again.state).toMatchObject({ coins: 1800, slots: { used: 1 } });
       // Another version of the same character is a new one.
@@ -395,6 +397,81 @@ describe('Nexo Tycoon', () => {
       await setPlayer('coins = 119999');
       expect((await play('boxes/batch')).body.code).toBe('NOT_ENOUGH_COINS');
       expect((await state()).coins).toBe(119_999);
+    });
+  });
+
+  describe('badges', () => {
+    const CHARACTERS = ['ECL', 'XX', 'BRYESTER', 'GHOST', 'EMAFAKE', 'LEINIUS', 'PACMIN', 'GOYO'];
+    const VARIANTS = ['NORMAL', 'GOLD', 'GEM', 'GALACTIC', 'INFINITE', 'LUCKY'];
+    const INFINITE = [0, 0.995];
+    const LUCKY = [0, 0.9995];
+    const discover = (character: string, variants: string[]) =>
+      query(
+        `INSERT INTO "TycoonDiscovery" ("userId", character, variant)
+         SELECT $1, $2, unnest($3::text[])`,
+        [userId, character, variants],
+      );
+    const open = async (rolls: number[]) => {
+      await setPlayer('guaranteed = true, coins = 12000');
+      t.dice.next(...rolls);
+      return (await play('boxes', { payment: 'coins' })).body;
+    };
+    const shown = async (as = auth) =>
+      (await request(t.server).get('/api/tycoon/badges').set(as).expect(200)).body;
+    beforeEach(() => state());
+
+    it('come with five versions, and grow with the lucky one', async () => {
+      expect((await state()).badges).toEqual({ shown: null, earned: [] });
+      await discover('ECL', ['NORMAL', 'GOLD', 'GEM', 'GALACTIC']);
+      const frame = await open(INFINITE);
+      expect(frame.reward.unlocked).toBe('FRAME');
+      const ecl = { key: 'ECL', level: 'FRAME' };
+      expect(frame.state.badges).toEqual({ shown: 'ECL', earned: [ecl] });
+      expect(await shown()).toEqual({ badges: [{ userId, ...ecl }], hall: [] });
+      expect((await open(INFINITE)).reward.unlocked).toBeNull();
+      const master = await open(LUCKY);
+      expect(master.reward.unlocked).toBe('MASTER');
+      expect(master.state.badges.earned).toEqual([{ key: 'ECL', level: 'MASTER' }]);
+    });
+
+    it('need the other five even with the lucky one', async () => {
+      await discover('ECL', ['NORMAL', 'GOLD', 'GEM', 'LUCKY']);
+      expect((await state()).badges.earned).toEqual([]);
+    });
+
+    it('show the best one unless the player chooses', async () => {
+      await discover('ECL', VARIANTS);
+      await discover('GHOST', VARIANTS.slice(0, 5));
+      expect((await state()).badges.shown).toBe('ECL');
+      const chosen = await play('badge', { badge: 'GHOST' });
+      expect(chosen.body.state.badges.shown).toBe('GHOST');
+      expect((await shown()).badges).toEqual([{ userId, key: 'GHOST', level: 'FRAME' }]);
+      await play('badge', { badge: 'NONE' });
+      expect((await shown()).badges).toEqual([]);
+      const refused = await play('badge', { badge: 'GOYO' });
+      expect(refused.status).toBe(409);
+      expect(refused.body.code).toBe('NOT_EARNED');
+      expect((await play('badge', { badge: 'NOBODY' })).status).toBe(400);
+    });
+
+    it('make a legend of who completes everything, once, and tell the group', async () => {
+      const bob = await t.createMember('bob@example.com', 'Bob');
+      for (const character of CHARACTERS) {
+        await discover(character, character === 'ECL' ? VARIANTS.slice(0, 5) : VARIANTS);
+      }
+      const { reward, state: after } = await open(LUCKY);
+      expect(reward.unlocked).toBe('LEGEND');
+      expect(after.badges.shown).toBe('LEGEND');
+      expect(after.badges.earned).toHaveLength(9);
+      expect((await open(LUCKY)).reward.unlocked).toBeNull();
+      const { badges, hall } = await shown(bob.auth);
+      expect(badges).toEqual([{ userId, key: 'LEGEND', level: 'LEGEND' }]);
+      expect(hall).toEqual([
+        { id: userId, displayName: 'Ana', completedAt: expect.any(String) as string },
+      ]);
+      const news = await request(t.server).get('/api/notifications').set(bob.auth).expect(200);
+      expect(news.body.items).toHaveLength(1);
+      expect(news.body.items[0]).toMatchObject({ kind: 'COLLECTION', actor: 'Ana' });
     });
   });
 

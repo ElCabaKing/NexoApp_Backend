@@ -148,18 +148,20 @@ An idle game with boxes of random rewards. Odds, prices and income live in
 `src/tycoon/catalog.ts`. The server decides every roll, timer and balance; the
 coins are fictional. Members only: the admin account gets 403.
 
-| Route                         | Body                           | Response besides `state`                                                                     |
-| ----------------------------- | ------------------------------ | -------------------------------------------------------------------------------------------- |
-| `GET /tycoon`                 |                                | the state itself                                                                             |
-| `GET /tycoon/leaderboard`     |                                | players by income: `[{ id, displayName, incomePerSecond, discovered, best }]`, without coins |
-| `POST /tycoon/collect`        | `{ revision }`                 | `collected`                                                                                  |
-| `POST /tycoon/taps`           | `{ revision, taps }`           | `taps` counted, `earned`                                                                     |
-| `POST /tycoon/boxes`          | `{ revision, payment }`        | `reward`                                                                                     |
-| `POST /tycoon/boxes/batch`    | `{ revision }`                 | `rewards`: ten paid boxes, fewer if the slots run out                                        |
-| `POST /tycoon/units/:id/sell` | `{ revision }`                 | `earned`                                                                                     |
-| `POST /tycoon/auto-sell`      | `{ revision, mode, versions }` |                                                                                              |
-| `POST /tycoon/upgrades/:key`  | `{ revision }`                 |                                                                                              |
-| `POST /tycoon/items/:key/use` | `{ revision }`                 | `earned`, only for `HOURS`                                                                   |
+| Route                         | Body                           | Response besides `state`                                                                                                          |
+| ----------------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /tycoon`                 |                                | the state itself                                                                                                                  |
+| `GET /tycoon/leaderboard`     |                                | players by income: `[{ id, displayName, incomePerSecond, discovered, best }]`, without coins                                      |
+| `GET /tycoon/badges`          |                                | `badges`: what each member shows, `[{ userId, key, level }]`; `hall`: who has every version, `[{ id, displayName, completedAt }]` |
+| `POST /tycoon/badge`          | `{ revision, badge }`          |                                                                                                                                   |
+| `POST /tycoon/collect`        | `{ revision }`                 | `collected`                                                                                                                       |
+| `POST /tycoon/taps`           | `{ revision, taps }`           | `taps` counted, `earned`                                                                                                          |
+| `POST /tycoon/boxes`          | `{ revision, payment }`        | `reward`                                                                                                                          |
+| `POST /tycoon/boxes/batch`    | `{ revision }`                 | `rewards`: ten paid boxes, fewer if the slots run out                                                                             |
+| `POST /tycoon/units/:id/sell` | `{ revision }`                 | `earned`                                                                                                                          |
+| `POST /tycoon/auto-sell`      | `{ revision, mode, versions }` |                                                                                                                                   |
+| `POST /tycoon/upgrades/:key`  | `{ revision }`                 |                                                                                                                                   |
+| `POST /tycoon/items/:key/use` | `{ revision }`                 | `earned`, only for `HOURS`                                                                                                        |
 
 Each tap takes a minute off the free box and pays 200 % of the income of a
 second. They are sent in groups of up to 50, and only five per second count.
@@ -169,12 +171,17 @@ version is kept) or `CHOSEN` (those in `versions`, like `ECL:GOLD`, which must
 have been obtained before). It applies to what comes out of boxes from then on:
 the `reward` then has `sold`, the coins, and no `unitId`.
 
+Badges are only cosmetic and come from the versions ever obtained: `FRAME` for
+every version of a character but the lucky one, `MASTER` for all six, `LEGEND`
+for the 48. The best one is shown until the player sends another `badge`, or
+`NONE`. The `reward` that earns one has its level in `unlocked`.
+
 `payment` is `free` or `coins`. Every action carries the `revision` of the state
 it was decided on and answers with the new one, so a repeated tap or a second
 device gets `409` with `code: "STATE_CHANGED"` instead of paying twice; the
 client should load the state again. Other refusals are `409` too:
 `BOX_NOT_READY`, `NOT_ENOUGH_COINS`, `NO_FREE_SLOT`, `MAX_LEVEL`, `NO_ITEM`,
-`NOT_DISCOVERED`.
+`NOT_DISCOVERED`, `NOT_EARNED`.
 
 ### Plans, expenses and notifications
 

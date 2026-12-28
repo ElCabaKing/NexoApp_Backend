@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Clock } from '../clock/clock.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { type BadgeKey, earnedBadges, unlockedBy } from './badges.js';
 import {
   type AutoSellMode,
   type BagItem,
@@ -32,6 +34,7 @@ import {
 import {
   accruedAt,
   asCopy,
+  badgeOf,
   LEVEL_COLUMN,
   type Player,
   playerRate,
@@ -49,7 +52,8 @@ type Refusal =
   | 'NO_FREE_SLOT'
   | 'MAX_LEVEL'
   | 'NO_ITEM'
-  | 'NOT_DISCOVERED';
+  | 'NOT_DISCOVERED'
+  | 'NOT_EARNED';
 
 const refuse = (code: Refusal, message: string) =>
   new ConflictException({ statusCode: 409, code, message });
@@ -72,6 +76,7 @@ export class TycoonService {
     private readonly prisma: PrismaService,
     private readonly clock: Clock,
     private readonly dice: Dice,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async state(userId: string): Promise<StateView> {
@@ -106,6 +111,37 @@ export class TycoonService {
           b.discovered - a.discovered ||
           a.displayName.localeCompare(b.displayName),
       );
+  }
+
+  /** What each member shows, and who completed the collection, in order of arrival. */
+  async badges() {
+    const [players, hall] = await Promise.all([
+      this.prisma.tycoonPlayer.findMany({
+        where: { user: ACTIVE_MEMBER },
+        select: { userId: true, badge: true, discoveries: true },
+      }),
+      this.prisma.tycoonPlayer.findMany({
+        where: { completedAt: { not: null } },
+        select: { completedAt: true, user: PERSON },
+        orderBy: { completedAt: 'asc' },
+      }),
+    ]);
+    return {
+      badges: players.flatMap((player) => {
+        const badge = badgeOf(player);
+        return badge ? [{ userId: player.userId, ...badge }] : [];
+      }),
+      hall: hall.map(({ user, completedAt }) => ({ ...user, completedAt })),
+    };
+  }
+
+  chooseBadge(userId: string, revision: number, badge: BadgeKey | 'NONE') {
+    return this.act(userId, revision, ({ player }) => {
+      const earned = earnedBadges(player.discoveries).some(({ key }) => key === badge);
+      if (badge !== 'NONE' && !earned) throw refuse('NOT_EARNED', 'The badge is not earned yet');
+      player.badge = badge;
+      return {};
+    });
   }
 
   collect(userId: string, revision: number) {
@@ -267,6 +303,14 @@ export class TycoonService {
     }
     await tx.tycoonUnit.createMany({ data: player.units.slice(units) });
     await tx.tycoonDiscovery.createMany({ data: player.discoveries.slice(discoveries) });
+    if (rewards.some((reward) => reward.kind === 'character' && reward.unlocked === 'LEGEND')) {
+      player.completedAt = now;
+      await this.notifications.notify(tx, {
+        kind: 'COLLECTION',
+        actorId: player.userId,
+        subject: '',
+      });
+    }
     return rewards;
   }
 
@@ -300,6 +344,7 @@ export class TycoonService {
         income,
         unitId: null,
         sold,
+        unlocked: null,
       };
     }
     const id = randomUUID();
@@ -313,6 +358,7 @@ export class TycoonService {
       income,
       unitId: id,
       sold: null,
+      unlocked: known ? null : unlockedBy(player.discoveries, drop.key),
     };
   }
 

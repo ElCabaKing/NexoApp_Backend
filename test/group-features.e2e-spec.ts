@@ -51,7 +51,14 @@ describe('group features', () => {
 
   it('are for members with a session only', async () => {
     const admin = await t.login();
-    for (const path of ['/plans', '/expenses', '/stats', '/notifications', '/tycoon/leaderboard']) {
+    for (const path of [
+      '/plans',
+      '/expenses',
+      '/stats',
+      '/notifications',
+      '/tycoon/leaderboard',
+      '/tycoon/badges',
+    ]) {
       await request(t.server).get(`/api${path}`).expect(401);
       await request(t.server).get(`/api${path}`).set(admin.auth).expect(403);
     }

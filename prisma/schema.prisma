@@ -78,6 +78,10 @@ model TycoonPlayer {
   freeBoxLevel Int       @default(0)
   // One of AUTO_SELL_MODES in src/tycoon/catalog.ts.
   autoSell     String    @default("OFF")
+  // A key of src/tycoon/badges.ts or NONE. Null shows the best one earned.
+  badge        String?
+  // When every version was obtained: the place in the hall of fame.
+  completedAt  DateTime?
 
   user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   units       TycoonUnit[]
@@ -275,6 +279,7 @@ enum NotificationKind {
   EXPENSE_REMOVED
   SETTLEMENT
   SETTLEMENT_REMOVED
+  COLLECTION
 }
 
 /// One row per person who is told.
@@ -283,7 +288,7 @@ model Notification {
   userId    String           @db.Uuid
   actorId   String           @db.Uuid
   kind      NotificationKind
-  /// The title or question it is about, or an amount in cents.
+  /// The title or question it is about, an amount in cents, or nothing.
   subject   String
   createdAt DateTime
   readAt    DateTime?

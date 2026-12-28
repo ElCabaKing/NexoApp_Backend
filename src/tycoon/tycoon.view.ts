@@ -1,4 +1,5 @@
 import type { TycoonDiscovery, TycoonPlayer, TycoonUnit } from '../generated/prisma/client.js';
+import { type BadgeChoice, type BadgeLevel, earnedBadges, shownBadge } from './badges.js';
 import {
   type AutoSellMode,
   type BagItem,
@@ -43,6 +44,7 @@ export type Reward =
       /** Null if it was sold at once, for `sold` coins. */
       unitId: string | null;
       sold: number | null;
+      unlocked: BadgeLevel | null;
     };
 
 /** The columns hold keys of the catalog; only this module writes them. */
@@ -53,6 +55,9 @@ export const asCopy = ({ character, variant }: { character: string; variant: str
 
 export const versionOf = ({ character, variant }: { character: string; variant: string }) =>
   `${character}:${variant}`;
+
+export const badgeOf = (player: Pick<Player, 'badge' | 'discoveries'>) =>
+  shownBadge(player.discoveries, player.badge as BadgeChoice);
 
 export const LEVEL_COLUMN = {
   slots: 'slotsLevel',
@@ -119,6 +124,10 @@ export function toStateView(player: Player, now: Date) {
       };
     }),
     discovered: player.discoveries.map(versionOf),
+    badges: {
+      shown: badgeOf(player)?.key ?? null,
+      earned: earnedBadges(player.discoveries),
+    },
     autoSell: {
       mode: player.autoSell as AutoSellMode,
       versions: player.discoveries.filter(({ autoSell }) => autoSell).map(versionOf),

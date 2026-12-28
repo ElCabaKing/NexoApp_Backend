@@ -8,6 +8,7 @@ import {
   Max,
   Min,
 } from 'class-validator';
+import { BADGE_KEYS, type BadgeKey } from './badges.js';
 import { AUTO_SELL_MODES, type AutoSellMode, TAP_BURST } from './catalog.js';
 
 /** Every action names the state it was decided on (see TycoonService). */
@@ -28,6 +29,12 @@ export class TapDto extends ActionDto {
   @Min(1)
   @Max(TAP_BURST)
   taps: number;
+}
+
+export class BadgeDto extends ActionDto {
+  /** NONE shows nothing. */
+  @IsIn([...BADGE_KEYS, 'NONE'])
+  badge: BadgeKey | 'NONE';
 }
 
 export class AutoSellDto extends ActionDto {

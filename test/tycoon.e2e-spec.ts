@@ -97,6 +97,15 @@ describe('Nexo Tycoon', () => {
     expect(after.units).toHaveLength(1);
   });
 
+  it('sells boxes for the same price whatever the income', async () => {
+    await addUnit('GOYO', 'LUCKY');
+    expect((await state()).paidBoxPrice).toBe(12_000);
+    await setPlayer('coins = 12000');
+    const box = await play('boxes', { payment: 'coins' });
+    expect(box.status).toBe(200);
+    expect(box.body.state.coins).toBe(0);
+  });
+
   it('opens a paid box only with enough coins', async () => {
     await state();
     await setPlayer('coins = 11999');

@@ -6,6 +6,7 @@ import {
   type BagItem,
   DOUBLE_MS,
   HOURS_ITEM_SECONDS,
+  PAID_BOX_PRICE,
   TAP_SKIP_MS,
   type Upgrade,
 } from './catalog.js';
@@ -15,7 +16,6 @@ import {
   copyIncome,
   dropOdds,
   freeBoxWaitMs,
-  paidBoxPrice,
   pickWeighted,
   saleValue,
   tapIncome,
@@ -110,7 +110,7 @@ export class TycoonService {
         if (now < player.freeBoxAt) throw refuse('BOX_NOT_READY', 'The free box is not ready');
         player.freeBoxAt = new Date(now.getTime() + freeBoxWaitMs(player.freeBoxLevel));
       } else {
-        pay(player, paidBoxPrice(playerRate(player)));
+        pay(player, PAID_BOX_PRICE);
       }
       return { reward: await this.draw(turn) };
     });

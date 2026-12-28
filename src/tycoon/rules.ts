@@ -3,8 +3,6 @@ import {
   HOUR_MS,
   ITEMS,
   keysOf,
-  PAID_BOX_MINIMUM,
-  PAID_BOX_SECONDS,
   SALE_SECONDS,
   TAP_BURST,
   TAP_INCOME_SECONDS,
@@ -57,9 +55,6 @@ export const incomeRate = (copies: readonly Copy[], incomeLevel: number) =>
 
 /** Leaves out the income upgrade, so that buying it never raises resale. */
 export const saleValue = (copy: Copy) => ownIncome(copy) * SALE_SECONDS;
-
-export const paidBoxPrice = (rate: number) =>
-  Math.max(PAID_BOX_MINIMUM, Math.round(rate * PAID_BOX_SECONDS));
 
 function normalise<T extends { weight: number }>(entries: T[]) {
   const total = entries.reduce((sum, { weight }) => sum + weight, 0);

@@ -1,0 +1,206 @@
+import request from 'supertest';
+import { createTestApp, query, type TestApp } from './test-app.js';
+
+const HOUR = 3600;
+
+describe('Nexo Tycoon', () => {
+  let t: TestApp;
+  let auth: { Authorization: string };
+  let userId: string;
+  beforeEach(async () => {
+    t = await createTestApp();
+    const member = await t.createMember('ana@example.com', 'Ana');
+    auth = member.auth;
+    userId = member.user.id;
+  });
+  afterEach(() => t.close());
+
+  const state = async (as = auth) =>
+    (await request(t.server).get('/api/tycoon').set(as).expect(200)).body;
+  const act = (path: string, body: object, as = auth) => t.post(`/tycoon/${path}`, body).set(as);
+  /** Acts on the current revision. */
+  const play = async (path: string, body: object = {}) =>
+    act(path, { revision: (await state()).revision, ...body });
+  const setPlayer = (sql: string) =>
+    query(`UPDATE "TycoonPlayer" SET ${sql} WHERE "userId" = $1`, [userId]);
+  const addUnit = async (character: string, variant = 'NORMAL') => {
+    await state();
+    await query(
+      `INSERT INTO "TycoonUnit" (id, "userId", character, variant)
+       VALUES (gen_random_uuid(), $1, $2, $3)`,
+      [userId, character, variant],
+    );
+  };
+
+  it('starts with a free box that is sure to give a character', async () => {
+    const start = await state();
+    expect(start).toMatchObject({
+      coins: 0,
+      incomePerSecond: 0,
+      guaranteed: true,
+      slots: { used: 0, total: 10 },
+      paidBoxPrice: 100_000,
+      units: [],
+      discovered: [],
+    });
+    expect(start.freeBoxAt <= start.now).toBe(true);
+    t.dice.next(0, 0);
+    const res = await play('boxes', { payment: 'free' });
+    expect(res.status).toBe(200);
+    expect(res.body.reward).toEqual({
+      kind: 'character',
+      key: 'ECL',
+      variant: 'NORMAL',
+      isNew: true,
+      income: 2,
+      unitId: res.body.state.units[0].id,
+    });
+    expect(res.body.state).toMatchObject({
+      guaranteed: false,
+      incomePerSecond: 2,
+      discovered: ['ECL:NORMAL'],
+    });
+  });
+
+  it('gives one free box every 12 hours', async () => {
+    t.dice.next(0, 0, 0, 0);
+    expect((await play('boxes', { payment: 'free' })).status).toBe(200);
+    expect((await play('boxes', { payment: 'free' })).body.code).toBe('BOX_NOT_READY');
+    t.clock.advance(12 * HOUR + 1);
+    expect((await play('boxes', { payment: 'free' })).status).toBe(200);
+  });
+
+  it('accrues while away up to the storage limit, and collects once', async () => {
+    await addUnit('ECL');
+    t.clock.advance(20 * HOUR);
+    expect((await state()).accrued).toBe(8 * HOUR * 2);
+    const collected = await play('collect');
+    expect(collected.body.collected).toBe(8 * HOUR * 2);
+    expect(collected.body.state).toMatchObject({ coins: 57_600, accrued: 0 });
+    t.clock.advance(10);
+    expect((await state()).accrued).toBeGreaterThanOrEqual(20);
+  });
+
+  it('ignores a repeated tap', async () => {
+    await state();
+    await setPlayer('coins = 1000000, guaranteed = true');
+    const { revision } = await state();
+    const results = await Promise.all([
+      act('boxes', { revision, payment: 'coins' }),
+      act('boxes', { revision, payment: 'coins' }),
+      act('boxes', { revision, payment: 'coins' }),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409, 409]);
+    expect(results.find((r) => r.status === 409)?.body.code).toBe('STATE_CHANGED');
+    const after = await state();
+    expect(after.coins).toBe(900_000);
+    expect(after.units).toHaveLength(1);
+  });
+
+  it('opens a paid box only with enough coins', async () => {
+    await state();
+    await setPlayer('coins = 99999');
+    expect((await play('boxes', { payment: 'coins' })).body.code).toBe('NOT_ENOUGH_COINS');
+    expect((await state()).coins).toBe(99_999);
+  });
+
+  it('opens nothing, and keeps the free box, without a free slot', async () => {
+    for (let i = 0; i < 10; i++) await addUnit('XX');
+    expect((await play('boxes', { payment: 'free' })).body.code).toBe('NO_FREE_SLOT');
+    const { units, freeBoxAt, now } = await state();
+    expect(units).toHaveLength(10);
+    expect(freeBoxAt <= now).toBe(true);
+  });
+
+  it('sells one copy, keeps it in the collection and settles its income first', async () => {
+    t.dice.next(0, 0.8);
+    await play('boxes', { payment: 'free' });
+    t.clock.advance(HOUR);
+    const [unit] = (await state()).units;
+    expect(unit).toMatchObject({ character: 'ECL', variant: 'GOLD', income: 4, saleValue: 7200 });
+    const res = await play(`units/${unit.id}/sell`);
+    expect(res.status).toBe(200);
+    expect(res.body.state).toMatchObject({ coins: 7200, units: [], discovered: ['ECL:GOLD'] });
+    expect(res.body.state.accrued).toBeGreaterThanOrEqual(4 * HOUR);
+    expect((await play(`units/${unit.id}/sell`)).status).toBe(404);
+  });
+
+  it("does not touch another player's characters", async () => {
+    await addUnit('GOYO', 'LUCKY');
+    const [unit] = (await state()).units;
+    const bob = await t.createMember('bob@example.com', 'Bob');
+    const { revision } = await state(bob.auth);
+    await act(`units/${unit.id}/sell`, { revision }, bob.auth).expect(404);
+    expect((await state()).units).toHaveLength(1);
+  });
+
+  it('upgrades for a rising price until the maximum', async () => {
+    await state();
+    await setPlayer('coins = 1000000');
+    const res = await play('upgrades/slots');
+    expect(res.body.state).toMatchObject({ coins: 600_000, slots: { total: 11 } });
+    const slots = (body: { upgrades: { key: string }[] }) =>
+      body.upgrades.find(({ key }) => key === 'slots');
+    expect(slots(res.body.state)).toEqual({
+      key: 'slots',
+      level: 1,
+      price: 600_000,
+      value: 11,
+      nextValue: 12,
+    });
+    await play('upgrades/slots');
+    expect((await play('upgrades/slots')).body.code).toBe('NOT_ENOUGH_COINS');
+    await setPlayer('coins = 1000000000000000, "slotsLevel" = 40');
+    expect((await play('upgrades/slots')).body.code).toBe('MAX_LEVEL');
+    expect((await play('upgrades/nope')).status).toBe(400);
+  });
+
+  it('applies an income upgrade only to what comes after it', async () => {
+    await addUnit('GOYO');
+    await setPlayer('coins = 600000');
+    t.clock.advance(100);
+    const { accrued } = await state();
+    const res = await play('upgrades/income');
+    expect(res.body.state.incomePerSecond).toBe(126);
+    expect(res.body.state.accrued - accrued).toBeLessThan(120 * 5);
+  });
+
+  it('stores items, and stacks the time of x2', async () => {
+    await addUnit('GOYO');
+    await setPlayer('guaranteed = false');
+    t.dice.next(0.3);
+    const box = await play('boxes', { payment: 'free' });
+    expect(box.body.reward).toEqual({ kind: 'item', key: 'DOUBLE' });
+    await setPlayer('"doubleItems" = 2, "hoursItems" = 1');
+    await play('items/DOUBLE/use');
+    const twice = (await play('items/DOUBLE/use')).body.state;
+    const minutes = (Date.parse(twice.doubleUntil) - Date.parse(twice.now)) / 60_000;
+    expect(minutes).toBeGreaterThan(29.5);
+    expect(minutes).toBeLessThanOrEqual(30);
+    const hours = await play('items/HOURS/use');
+    expect(hours.body.state.coins).toBe(120 * 7200);
+    expect(hours.body.state.bag).toEqual({ DOUBLE: 0, HOURS: 0 });
+    expect((await play('items/HOURS/use')).body.code).toBe('NO_ITEM');
+  });
+
+  it('makes the next box a sure character after a lucky box', async () => {
+    await state();
+    await setPlayer('guaranteed = false, coins = 1000000');
+    t.dice.next(0.6);
+    const box = await play('boxes', { payment: 'free' });
+    expect(box.body.reward).toEqual({ kind: 'item', key: 'LUCKY_BOX' });
+    expect(box.body.state.guaranteed).toBe(true);
+    expect(box.body.state.odds.drops).not.toContainEqual(expect.objectContaining({ kind: 'item' }));
+    const next = await play('boxes', { payment: 'coins' });
+    expect(next.body.reward.kind).toBe('character');
+    expect(next.body.state.guaranteed).toBe(false);
+  });
+
+  it('rejects bad input, visitors and the admin account', async () => {
+    await act('boxes', { revision: 0, payment: 'stolen' }).expect(400);
+    await act('collect', {}).expect(400);
+    await request(t.server).get('/api/tycoon').expect(401);
+    const admin = await t.login();
+    await request(t.server).get('/api/tycoon').set(admin.auth).expect(403);
+  });
+});

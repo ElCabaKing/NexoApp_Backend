@@ -36,6 +36,59 @@ model User {
   refreshTokens RefreshToken[]
   invitations   Invitation[]
   templateEdits EmailTemplate[]
+  tycoon        TycoonPlayer?
+}
+
+/// Nexo Tycoon. Rules and prices live in src/tycoon/catalog.ts.
+model TycoonPlayer {
+  userId       String    @id @db.Uuid
+  // Grows with every action; see TycoonService.act.
+  revision     Int       @default(0)
+  coins        BigInt    @default(0)
+  // Income not collected yet, up to settledAt, in 1/100,000 coin.
+  accrued      BigInt    @default(0)
+  settledAt    DateTime
+  // The storage limit counts from here.
+  collectedAt  DateTime
+  freeBoxAt    DateTime
+  doubleUntil  DateTime?
+  // The next box gives a character. True at first, so that everybody starts with one.
+  guaranteed   Boolean   @default(true)
+  doubleItems  Int       @default(0)
+  hoursItems   Int       @default(0)
+  slotsLevel   Int       @default(0)
+  luckLevel    Int       @default(0)
+  incomeLevel  Int       @default(0)
+  storageLevel Int       @default(0)
+  freeBoxLevel Int       @default(0)
+
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  units       TycoonUnit[]
+  discoveries TycoonDiscovery[]
+}
+
+/// One copy of a character.
+model TycoonUnit {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  character String
+  variant   String
+  createdAt DateTime @default(now())
+
+  player TycoonPlayer @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// Versions ever obtained; selling a copy does not remove them.
+model TycoonDiscovery {
+  userId    String @db.Uuid
+  character String
+  variant   String
+
+  player TycoonPlayer @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@id([userId, character, variant])
 }
 
 model RefreshToken {

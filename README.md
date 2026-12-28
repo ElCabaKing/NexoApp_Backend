@@ -142,6 +142,27 @@ Admin only:
   `delivery.status` `pending`, `sent` or `failed`. A failed send still returns 201.
 - `template`: `{ key, subject, html, text, updatedAt, placeholders, requiredPlaceholders }`.
 
+### Nexo Tycoon
+
+An idle game with boxes of random rewards. Odds, prices and income live in
+`src/tycoon/catalog.ts`. The server decides every roll, timer and balance; the
+coins are fictional. Members only: the admin account gets 403.
+
+| Route                         | Body                    | Response besides `state`   |
+| ----------------------------- | ----------------------- | -------------------------- |
+| `GET /tycoon`                 |                         | the state itself           |
+| `POST /tycoon/collect`        | `{ revision }`          | `collected`                |
+| `POST /tycoon/boxes`          | `{ revision, payment }` | `reward`                   |
+| `POST /tycoon/units/:id/sell` | `{ revision }`          | `earned`                   |
+| `POST /tycoon/upgrades/:key`  | `{ revision }`          |                            |
+| `POST /tycoon/items/:key/use` | `{ revision }`          | `earned`, only for `HOURS` |
+
+`payment` is `free` or `coins`. Every action carries the `revision` of the state
+it was decided on and answers with the new one, so a repeated tap or a second
+device gets `409` with `code: "STATE_CHANGED"` instead of paying twice; the
+client should load the state again. Other refusals are `409` too:
+`BOX_NOT_READY`, `NOT_ENOUGH_COINS`, `NO_FREE_SLOT`, `MAX_LEVEL`, `NO_ITEM`.
+
 ### Refresh behaviour
 
 The refresh token is an `httpOnly`, `SameSite=Strict` cookie (`Secure` in

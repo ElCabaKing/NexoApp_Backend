@@ -8,6 +8,7 @@ import { Clock } from '../src/clock/clock.js';
 import { loadConfig } from '../src/config/env.js';
 import { EmailSender, type EmailMessage } from '../src/email/email-sender.js';
 import { TERMS_VERSION } from '../src/invitations/terms.js';
+import { Dice } from '../src/tycoon/dice.js';
 import { TEST_DATABASE_URL } from './test-database.js';
 
 export const ADMIN = { email: 'admin@example.com', password: 'admin-password-1' };
@@ -20,6 +21,17 @@ export class FakeClock extends Clock {
   }
   advance(seconds: number): void {
     this.offsetMs += seconds * 1000;
+  }
+}
+
+/** Returns the queued rolls, then zeros. */
+export class FakeDice extends Dice {
+  private queue: number[] = [];
+  next(...rolls: number[]): void {
+    this.queue.push(...rolls);
+  }
+  roll(): number {
+    return this.queue.shift() ?? 0;
   }
 }
 
@@ -53,7 +65,9 @@ export async function query(sql: string, values: unknown[] = []) {
 }
 
 export async function resetDatabase(): Promise<void> {
-  await query('TRUNCATE "User", "RefreshToken", "Invitation", "EmailTemplate" CASCADE');
+  await query(
+    'TRUNCATE "User", "RefreshToken", "Invitation", "EmailTemplate", "TycoonPlayer" CASCADE',
+  );
 }
 
 let ipCounter = 0;
@@ -76,11 +90,14 @@ export async function createTestApp(env: Record<string, string> = {}, reset = tr
   });
   const clock = new FakeClock();
   const mail = new FakeEmailSender();
+  const dice = new FakeDice();
   const moduleRef = await Test.createTestingModule({ imports: [AppModule.register(config)] })
     .overrideProvider(Clock)
     .useValue(clock)
     .overrideProvider(EmailSender)
     .useValue(mail)
+    .overrideProvider(Dice)
+    .useValue(dice)
     .compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>({ logger: false });
   configureApp(app, config);
@@ -108,7 +125,7 @@ export async function createTestApp(env: Record<string, string> = {}, reset = tr
     return session(res);
   }
 
-  return { app, server, clock, mail, post, login, createMember, close: () => app.close() };
+  return { app, server, clock, mail, dice, post, login, createMember, close: () => app.close() };
 }
 
 export function session(res: request.Response) {

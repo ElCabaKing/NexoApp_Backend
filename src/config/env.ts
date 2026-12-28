@@ -1,3 +1,6 @@
+import { MAX_PASSWORD_LENGTH } from '../auth/password.service.js';
+import { isValidEmail, normalizeEmail } from '../common/dto.js';
+
 /** Validated configuration; a class so that it can be injected. */
 export abstract class AppConfig {
   nodeEnv: 'development' | 'test' | 'production';
@@ -73,15 +76,22 @@ export function loadConfig(env: Env): AppConfig {
     errors.push('EMAIL_PROVIDER must be brevo or log');
   }
 
-  const adminEmail = value('ADMIN_EMAIL')?.toLowerCase();
+  // The same limits as the login, or the admin could never sign in.
+  const rawAdminEmail = value('ADMIN_EMAIL');
+  const adminEmail = rawAdminEmail && normalizeEmail(rawAdminEmail);
   const adminPassword = env.ADMIN_PASSWORD || undefined;
   if (adminEmail && !adminPassword) errors.push('ADMIN_PASSWORD is required with ADMIN_EMAIL');
   if (adminPassword && !adminEmail) errors.push('ADMIN_EMAIL is required with ADMIN_PASSWORD');
-  if (adminEmail && !/^[^@\s]+@[^@\s]+$/.test(adminEmail)) {
+  if (adminEmail && !isValidEmail(adminEmail)) {
     errors.push('ADMIN_EMAIL must be an email address');
   }
-  if (adminPassword && adminPassword.length < MIN_ADMIN_PASSWORD_LENGTH) {
-    errors.push(`ADMIN_PASSWORD must have at least ${MIN_ADMIN_PASSWORD_LENGTH} characters`);
+  if (
+    adminPassword &&
+    (adminPassword.length < MIN_ADMIN_PASSWORD_LENGTH || adminPassword.length > MAX_PASSWORD_LENGTH)
+  ) {
+    errors.push(
+      `ADMIN_PASSWORD must have ${MIN_ADMIN_PASSWORD_LENGTH} to ${MAX_PASSWORD_LENGTH} characters`,
+    );
   }
 
   const config: AppConfig = {

@@ -125,17 +125,17 @@ Authenticated routes take `Authorization: Bearer <accessToken>` (15 minutes).
 
 Admin only:
 
-| Route                                      | Body                             | Response                                         |
-| ------------------------------------------ | -------------------------------- | ------------------------------------------------ |
-| `GET /admin/invitations`                   |                                  | `invitation[]`                                   |
-| `POST /admin/invitations`                  | `{ email }`                      | `invitation` (201), 409 if registered or invited |
-| `POST /admin/invitations/:id/resend`       |                                  | `invitation`, with a new link                    |
-| `DELETE /admin/invitations/:id`            |                                  | 204                                              |
-| `GET /admin/email-templates`               |                                  | `template[]`                                     |
-| `GET /admin/email-templates/:key`          |                                  | `template`                                       |
-| `PUT /admin/email-templates/:key`          | `{ subject, html, text }`        | `template`                                       |
-| `POST /admin/email-templates/:key/preview` | any of `subject`, `html`, `text` | `{ subject, html, text }`                        |
-| `POST /admin/email-templates/:key/test`    |                                  | `{ to, delivery }`, `sent` or `failed`           |
+| Route                                      | Body                             | Response                                                                            |
+| ------------------------------------------ | -------------------------------- | ----------------------------------------------------------------------------------- |
+| `GET /admin/invitations`                   |                                  | `invitation[]`                                                                      |
+| `POST /admin/invitations`                  | `{ email }`                      | `invitation` (201), 409 if registered or invited                                    |
+| `POST /admin/invitations/:id/resend`       |                                  | `invitation`, with a new link. The previous one stops working unless the send fails |
+| `DELETE /admin/invitations/:id`            |                                  | 204                                                                                 |
+| `GET /admin/email-templates`               |                                  | `template[]`                                                                        |
+| `GET /admin/email-templates/:key`          |                                  | `template`                                                                          |
+| `PUT /admin/email-templates/:key`          | `{ subject, html, text }`        | `template`                                                                          |
+| `POST /admin/email-templates/:key/preview` | any of `subject`, `html`, `text` | `{ subject, html, text }`                                                           |
+| `POST /admin/email-templates/:key/test`    |                                  | `{ to, delivery }`, `sent` or `failed`                                              |
 
 - `invitation`: `{ id, email, status, createdAt, expiresAt, delivery: { status, lastSentAt, error } }`,
   with `status` `pending`, `accepted`, `revoked` or `expired` and
@@ -146,7 +146,15 @@ Admin only:
 
 The refresh token is an `httpOnly`, `SameSite=Strict` cookie (`Secure` in
 production) scoped to `/api/auth`, valid 30 days and replaced on every use.
-Reusing a replaced token revokes the whole session, except within 10 seconds:
-then the answer is `409` with `code: "REFRESH_CONFLICT"` (two tabs refreshed at
-once) and the client should retry, by which time the browser holds the new
-cookie.
+Reusing a replaced token:
+
+- Within 10 seconds, answers `409` with `code: "REFRESH_CONFLICT"` (two tabs
+  refreshed at once). The client should retry, by which time the browser holds
+  the new cookie.
+- Later, if the token that replaced it was never used, issues another one: the
+  first answer was probably lost on the way. The unused one stops working, and
+  presenting it revokes the whole session.
+- Otherwise revokes the whole session, as the token may be stolen.
+
+So a thief replaying the last replaced cookie is noticed when the real browser
+next refreshes, within minutes of use, rather than at once.

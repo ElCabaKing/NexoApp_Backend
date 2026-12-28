@@ -2,7 +2,6 @@ import { Body, Controller, HttpCode, Post, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { LimitPerIp, Public } from '../auth/auth.decorators.js';
 import { SessionCookie } from '../auth/session-cookie.js';
-import { SessionsService } from '../auth/sessions.service.js';
 import { AcceptInvitationDto, InvitationTokenDto } from './invitations.dto.js';
 import { InvitationsService } from './invitations.service.js';
 
@@ -12,7 +11,6 @@ import { InvitationsService } from './invitations.service.js';
 export class InvitationAcceptanceController {
   constructor(
     private readonly invitations: InvitationsService,
-    private readonly sessions: SessionsService,
     private readonly cookie: SessionCookie,
   ) {}
 
@@ -28,7 +26,6 @@ export class InvitationAcceptanceController {
   @Post('accept-invitation')
   @HttpCode(200)
   async accept(@Body() body: AcceptInvitationDto, @Res({ passthrough: true }) res: Response) {
-    const user = await this.invitations.accept(body);
-    return this.cookie.send(res, await this.sessions.start(user));
+    return this.cookie.send(res, await this.invitations.accept(body));
   }
 }

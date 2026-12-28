@@ -1,3 +1,4 @@
+import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
 import { TERMS_VERSION } from '../src/invitations/terms.js';
 import { ADMIN, createTestApp, MEMBER_PASSWORD, query, session, type TestApp } from './test-app.js';
@@ -135,6 +136,16 @@ describe('invitations', () => {
       }
     });
 
+    it('leaves the invitation usable when the session cannot be opened', async () => {
+      await invite().expect(201);
+      const token = t.mail.lastToken();
+      const jwt = t.app.get(JwtService, { strict: false });
+      vi.spyOn(jwt, 'signAsync').mockRejectedValueOnce(new Error('unavailable'));
+      await accept(token).expect(500);
+      expect(await query('SELECT id FROM "User" WHERE email = $1', [EMAIL])).toHaveLength(0);
+      await accept(token).expect(200);
+    });
+
     it('lets exactly one of two concurrent accepts win', async () => {
       await invite().expect(201);
       const token = t.mail.lastToken();
@@ -152,6 +163,28 @@ describe('invitations', () => {
       const res = await resend(body.id).expect(200);
       expect(res.body.status).toBe('pending');
       await info(old).expect(400);
+      await info(t.mail.lastToken()).expect(200);
+    });
+
+    it('keeps the previous link working when the resend fails', async () => {
+      const { body } = await invite().expect(201);
+      const old = t.mail.lastToken();
+      t.mail.failing = true;
+      const res = await resend(body.id).expect(200);
+      expect(res.body.delivery.status).toBe('failed');
+      expect(res.body.expiresAt).toBe(body.expiresAt);
+      await info(old).expect(200);
+    });
+
+    it('reports the resend whose link works when two overlap', async () => {
+      const { body } = await invite().expect(201);
+      t.mail.duringNextSend = async () => {
+        t.mail.failing = true;
+        await resend(body.id).expect(200);
+        t.mail.failing = false;
+      };
+      const res = await resend(body.id).expect(200);
+      expect(res.body.delivery).toMatchObject({ status: 'sent', error: null });
       await info(t.mail.lastToken()).expect(200);
     });
 

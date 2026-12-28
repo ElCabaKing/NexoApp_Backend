@@ -1,6 +1,6 @@
 import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
-import { ADMIN, createTestApp, nextIp, query, type TestApp } from './test-app.js';
+import { ADMIN, createTestApp, nextIp, query, session, type TestApp } from './test-app.js';
 
 describe('auth', () => {
   let t: TestApp;
@@ -132,12 +132,43 @@ describe('auth', () => {
       await refresh((rotated.headers['set-cookie'] as unknown as string[])[0]).expect(200);
     });
 
-    it('revokes the whole family on a reuse after the grace period', async () => {
+    it('recovers when the answer with the new cookie never arrived', async () => {
       const first = await t.login();
-      const rotated = await refresh(first.cookie).expect(200);
+      await refresh(first.cookie).expect(200);
+      t.clock.advance(11);
+      await refresh(first.cookie).expect(200);
+      // It can be lost more than once.
+      t.clock.advance(11);
+      const recovered = session(await refresh(first.cookie).expect(200));
+      await refresh(recovered.cookie).expect(200);
+    });
+
+    it('revokes the whole family when the replaced successor turns up', async () => {
+      const first = await t.login();
+      const successor = session(await refresh(first.cookie).expect(200));
+      t.clock.advance(11);
+      const recovered = session(await refresh(first.cookie).expect(200));
+      // Two parties hold tokens of one session: one of them is a thief.
+      await refresh(successor.cookie).expect(401);
+      await refresh(recovered.cookie).expect(401);
+    });
+
+    it('revokes the whole family on the reuse of a token whose successor was used', async () => {
+      const first = await t.login();
+      const second = session(await refresh(first.cookie).expect(200));
+      t.clock.advance(1);
+      const third = session(await refresh(second.cookie).expect(200));
       t.clock.advance(11);
       await refresh(first.cookie).expect(401);
-      await refresh((rotated.headers['set-cookie'] as unknown as string[])[0]).expect(401);
+      await refresh(third.cookie).expect(401);
+    });
+
+    it('does not recover a session that was logged out', async () => {
+      const first = await t.login();
+      const second = session(await refresh(first.cookie).expect(200));
+      await t.post('/auth/logout').set('Cookie', second.cookie).expect(204);
+      t.clock.advance(11);
+      await refresh(first.cookie).expect(401);
     });
 
     it('lets exactly one of two simultaneous refreshes rotate', async () => {

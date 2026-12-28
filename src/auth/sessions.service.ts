@@ -27,9 +27,9 @@ export class SessionsService {
     private readonly clock: Clock,
   ) {}
 
-  /** Opens a new token family, as on login. */
-  start(user: User): Promise<Session> {
-    return this.issue(this.prisma, user, randomUUID());
+  /** Opens a new token family, as on login; inside a transaction if one is given. */
+  start(user: User, db: Prisma.TransactionClient = this.prisma): Promise<Session> {
+    return this.issue(db, user, randomUUID());
   }
 
   async rotate(token: string): Promise<Session> {
@@ -44,11 +44,32 @@ export class SessionsService {
         include: { user: true },
       });
       const now = this.clock.now();
-      if (current.revokedAt || current.expiresAt <= now || !current.user.active) return 'invalid';
-      if (current.rotatedAt) {
-        if (now.getTime() - current.rotatedAt.getTime() <= REUSE_GRACE_MS) return 'conflict';
+      if (current.revokedAt) {
+        // Either the family already ended, or this token was replaced by a
+        // recovery below, and then two parties hold tokens of one session.
         await this.revokeFamily(tx, current.familyId);
         return 'invalid';
+      }
+      if (current.expiresAt <= now || !current.user.active) return 'invalid';
+      if (current.rotatedAt) {
+        if (now.getTime() - current.rotatedAt.getTime() <= REUSE_GRACE_MS) return 'conflict';
+        const successorUsed = await tx.refreshToken.count({
+          where: {
+            familyId: current.familyId,
+            id: { not: current.id },
+            rotatedAt: { gte: current.rotatedAt },
+          },
+        });
+        if (successorUsed) {
+          await this.revokeFamily(tx, current.familyId);
+          return 'invalid';
+        }
+        // The answer carrying the successor was probably lost on the way, and
+        // the browser still holds this token: replace the unused successor.
+        await tx.refreshToken.updateMany({
+          where: { familyId: current.familyId, rotatedAt: null, revokedAt: null },
+          data: { revokedAt: now },
+        });
       }
       await tx.refreshToken.update({ where: { id: current.id }, data: { rotatedAt: now } });
       return this.issue(tx, current.user, current.familyId);

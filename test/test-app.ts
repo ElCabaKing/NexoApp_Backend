@@ -26,10 +26,14 @@ export class FakeClock extends Clock {
 export class FakeEmailSender extends EmailSender {
   readonly sent: EmailMessage[] = [];
   failing = false;
-  send(message: EmailMessage): Promise<void> {
-    if (this.failing) return Promise.reject(new Error('provider unavailable'));
+  /** Runs once, while the next message is on its way to the provider. */
+  duringNextSend?: () => Promise<unknown>;
+  async send(message: EmailMessage): Promise<void> {
+    const { failing, duringNextSend } = this;
+    this.duringNextSend = undefined;
+    await duringNextSend?.();
+    if (failing) throw new Error('provider unavailable');
     this.sent.push(message);
-    return Promise.resolve();
   }
   lastToken(): string {
     const token = /invite#token=([\w-]+)/.exec(this.sent.at(-1)?.text ?? '')?.[1];

@@ -5,13 +5,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PasswordService } from '../auth/password.service.js';
+import { SessionsService, type Session } from '../auth/sessions.service.js';
 import { Clock } from '../clock/clock.js';
 import { isUniqueViolation } from '../common/database.js';
 import { hashToken, randomToken } from '../common/token.js';
 import { AppConfig } from '../config/env.js';
 import { EmailTemplatesService } from '../email/email-templates.service.js';
 import { formatExpiry, INVITATION_TEMPLATE } from '../email/template-definitions.js';
-import type { Invitation, User } from '../generated/prisma/client.js';
+import type { Invitation } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { UserView } from '../users/user.view.js';
 import { INVITATION_TTL_MS } from './invitation-ttl.js';
@@ -20,7 +21,8 @@ import type { AcceptInvitationDto } from './invitations.dto.js';
 
 // One message for unknown, used, revoked and expired tokens.
 const invalidToken = () => new BadRequestException('Invalid or expired invitation');
-const closed = () => new ConflictException('The invitation was already accepted or revoked');
+const closed = () =>
+  new ConflictException('The invitation was accepted, revoked or resent meanwhile');
 
 const outdatedTerms = () =>
   new ConflictException({
@@ -38,6 +40,7 @@ export class InvitationsService {
     private readonly prisma: PrismaService,
     private readonly templates: EmailTemplatesService,
     private readonly passwords: PasswordService,
+    private readonly sessions: SessionsService,
     private readonly config: AppConfig,
     private readonly clock: Clock,
   ) {}
@@ -71,16 +74,17 @@ export class InvitationsService {
     }
   }
 
-  /** Issues a new token, which invalidates the previous one. */
+  /** Issues a new token, which replaces the previous one unless the send fails. */
   async resend(id: string, admin: UserView) {
-    await this.find(id);
+    const previous = await this.find(id);
     const token = randomToken();
+    const credentials = this.credentials(token);
     const { count } = await this.prisma.invitation.updateMany({
-      where: { id, ...OPEN },
-      data: { ...this.credentials(token), deliveryStatus: 'PENDING', deliveryError: null },
+      where: { id, tokenHash: previous.tokenHash, ...OPEN },
+      data: { ...credentials, deliveryStatus: 'PENDING', deliveryError: null },
     });
     if (!count) throw closed();
-    return this.send(await this.find(id), token, admin);
+    return this.send({ ...previous, ...credentials }, token, admin, previous);
   }
 
   async revoke(id: string): Promise<void> {
@@ -98,8 +102,8 @@ export class InvitationsService {
     return { email, expiresAt };
   }
 
-  /** Consumes the invitation and creates the member, both or neither. */
-  async accept(input: AcceptInvitationDto): Promise<User> {
+  /** Consumes the invitation, creates the member and signs them in: all or nothing. */
+  async accept(input: AcceptInvitationDto): Promise<Session> {
     const { token, displayName, password, termsVersion } = input;
     if (termsVersion !== TERMS_VERSION) throw outdatedTerms();
     // Checked first so that junk tokens never cost an Argon2 hash.
@@ -114,9 +118,10 @@ export class InvitationsService {
           data: { acceptedAt: now },
         });
         if (!count) throw invalidToken();
-        return tx.user.create({
+        const user = await tx.user.create({
           data: { email, displayName, passwordHash, termsVersion, termsAcceptedAt: now },
         });
+        return this.sessions.start(user, tx);
       });
     } catch (error) {
       throw isUniqueViolation(error) ? invalidToken() : error;
@@ -144,7 +149,13 @@ export class InvitationsService {
     return invitation;
   }
 
-  private async send(invitation: Invitation, token: string, admin: UserView) {
+  /** `previous` holds the credentials to go back to if the send fails. */
+  private async send(
+    invitation: Invitation,
+    token: string,
+    admin: UserView,
+    previous?: Invitation,
+  ) {
     const { id, tokenHash, email, expiresAt } = invitation;
     const result = await this.templates.deliver(INVITATION_TEMPLATE.key, email, {
       // In the fragment, so the token never reaches server logs.
@@ -160,7 +171,12 @@ export class InvitationsService {
       data:
         result.delivery === 'sent'
           ? { deliveryStatus: 'SENT', deliveryError: null, lastSentAt: this.clock.now() }
-          : { deliveryStatus: 'FAILED', deliveryError: result.error },
+          : {
+              deliveryStatus: 'FAILED',
+              deliveryError: result.error,
+              tokenHash: previous?.tokenHash,
+              expiresAt: previous?.expiresAt,
+            },
     });
     return this.view(await this.find(id));
   }

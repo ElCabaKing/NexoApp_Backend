@@ -1,11 +1,8 @@
 import {
   Body,
-  type CanActivate,
   Controller,
-  type ExecutionContext,
   Get,
   HttpCode,
-  Injectable,
   Module,
   Param,
   ParseEnumPipe,
@@ -13,6 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { CurrentUser } from '../auth/auth.decorators.js';
+import { MembersOnly } from '../auth/members-only.guard.js';
 import { UuidParam } from '../common/uuid-param.js';
 import type { UserView } from '../users/user.view.js';
 import { BAG_ITEMS, type BagItem, keysOf, type Upgrade, UPGRADES } from './catalog.js';
@@ -20,19 +18,11 @@ import { CryptoDice, Dice } from './dice.js';
 import { ActionDto, OpenBoxDto, TapDto } from './tycoon.dto.js';
 import { TycoonService } from './tycoon.service.js';
 
-/** The admin account only manages: it does not play. */
-@Injectable()
-class PlayersOnly implements CanActivate {
-  canActivate(context: ExecutionContext): boolean {
-    return context.switchToHttp().getRequest<{ user: UserView }>().user.role === 'MEMBER';
-  }
-}
-
 const oneOf = <K extends string>(keys: readonly K[]) =>
   new ParseEnumPipe(Object.fromEntries(keys.map((key) => [key, key])));
 
 /** Every action answers with the new state and what it produced. */
-@UseGuards(PlayersOnly)
+@UseGuards(MembersOnly)
 @Controller('tycoon')
 export class TycoonController {
   constructor(private readonly tycoon: TycoonService) {}
@@ -40,6 +30,11 @@ export class TycoonController {
   @Get()
   state(@CurrentUser() user: UserView) {
     return this.tycoon.state(user.id);
+  }
+
+  @Get('leaderboard')
+  leaderboard() {
+    return this.tycoon.leaderboard();
   }
 
   @Post('collect')

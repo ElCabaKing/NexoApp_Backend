@@ -4,7 +4,11 @@ import type { AppConfig } from './config/env.js';
 import { CoreModule } from './core.module.js';
 import { EmailModule } from './email/email.module.js';
 import { HealthModule } from './health/health.module.js';
+import { ExpensesModule } from './expenses/expenses.module.js';
 import { InvitationsModule } from './invitations/invitations.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
+import { PlansModule } from './plans/plans.module.js';
+import { StatsModule } from './stats/stats.module.js';
 import { TycoonModule } from './tycoon/tycoon.module.js';
 import { MembersModule } from './users/members.module.js';
 
@@ -18,6 +22,10 @@ export class AppModule {
         AuthModule,
         MembersModule,
         TycoonModule,
+        PlansModule,
+        ExpensesModule,
+        StatsModule,
+        NotificationsModule,
         EmailModule,
         InvitationsModule,
         HealthModule,

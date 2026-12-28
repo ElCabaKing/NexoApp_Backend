@@ -148,15 +148,16 @@ An idle game with boxes of random rewards. Odds, prices and income live in
 `src/tycoon/catalog.ts`. The server decides every roll, timer and balance; the
 coins are fictional. Members only: the admin account gets 403.
 
-| Route                         | Body                    | Response besides `state`   |
-| ----------------------------- | ----------------------- | -------------------------- |
-| `GET /tycoon`                 |                         | the state itself           |
-| `POST /tycoon/collect`        | `{ revision }`          | `collected`                |
-| `POST /tycoon/taps`           | `{ revision, taps }`    | `taps` counted, `earned`   |
-| `POST /tycoon/boxes`          | `{ revision, payment }` | `reward`                   |
-| `POST /tycoon/units/:id/sell` | `{ revision }`          | `earned`                   |
-| `POST /tycoon/upgrades/:key`  | `{ revision }`          |                            |
-| `POST /tycoon/items/:key/use` | `{ revision }`          | `earned`, only for `HOURS` |
+| Route                         | Body                    | Response besides `state`                                                                     |
+| ----------------------------- | ----------------------- | -------------------------------------------------------------------------------------------- |
+| `GET /tycoon`                 |                         | the state itself                                                                             |
+| `GET /tycoon/leaderboard`     |                         | players by income: `[{ id, displayName, incomePerSecond, discovered, best }]`, without coins |
+| `POST /tycoon/collect`        | `{ revision }`          | `collected`                                                                                  |
+| `POST /tycoon/taps`           | `{ revision, taps }`    | `taps` counted, `earned`                                                                     |
+| `POST /tycoon/boxes`          | `{ revision, payment }` | `reward`                                                                                     |
+| `POST /tycoon/units/:id/sell` | `{ revision }`          | `earned`                                                                                     |
+| `POST /tycoon/upgrades/:key`  | `{ revision }`          |                                                                                              |
+| `POST /tycoon/items/:key/use` | `{ revision }`          | `earned`, only for `HOURS`                                                                   |
 
 Each tap takes a minute off the free box and pays 200 % of the income of a
 second. They are sent in groups of up to 50, and only five per second count.
@@ -166,6 +167,33 @@ it was decided on and answers with the new one, so a repeated tap or a second
 device gets `409` with `code: "STATE_CHANGED"` instead of paying twice; the
 client should load the state again. Other refusals are `409` too:
 `BOX_NOT_READY`, `NOT_ENOUGH_COINS`, `NO_FREE_SLOT`, `MAX_LEVEL`, `NO_ITEM`.
+
+### Plans, expenses and notifications
+
+Members only: the admin account gets 403. Every change to plans or expenses
+answers with the same view as its `GET`. The `id` of anything created comes from
+the client, a UUID, so repeating a request whose answer was lost does nothing.
+
+| Route                        | Body                                         | Notes                                                 |
+| ---------------------------- | -------------------------------------------- | ----------------------------------------------------- |
+| `GET /plans`                 |                                              | `{ events, polls }`                                   |
+| `POST /events`               | `{ id, title, place, startsAt }`             | The creator is going. 400 if it is in the past        |
+| `PUT /events/:id/attendance` | `{ going }`                                  |                                                       |
+| `DELETE /events/:id`         |                                              | Creator only                                          |
+| `POST /polls`                | `{ id, question, options }`                  | 2 to 6 options                                        |
+| `PUT /polls/:id/vote`        | `{ optionId }`                               | Replaces the previous vote. 409 `POLL_CLOSED`         |
+| `POST /polls/:id/close`      |                                              | Creator only                                          |
+| `GET /expenses`              |                                              | `{ balance, debts, expenses, settlements }`, in cents |
+| `POST /expenses`             | `{ id, title, cents, paidById, sharedWith }` | Split equally                                         |
+| `DELETE /expenses/:id`       |                                              | Creator only                                          |
+| `POST /settlements`          | `{ id, fromId, toId, cents }`                | One of the current `debts`, or 409 `DEBT_CHANGED`     |
+| `DELETE /settlements/:id`    |                                              | Creator only                                          |
+| `GET /stats`                 |                                              | `{ spentCents, events, votes, people }`               |
+| `GET /notifications`         |                                              | `{ unread, items }`, the last 30                      |
+| `POST /notifications/read`   | `{ upTo }`                                   | Marks as read what was created until then             |
+
+Past events are listed until 12 hours after they start, and closed polls for 14
+days; both still count in the stats.
 
 ### Refresh behaviour
 

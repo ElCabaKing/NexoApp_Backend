@@ -10,9 +10,11 @@ import {
   TAP_SKIP_MS,
   type Upgrade,
 } from './catalog.js';
+import { ACTIVE_MEMBER, PERSON } from '../users/person.js';
 import { Dice } from './dice.js';
 import {
   allowedTaps,
+  type Copy,
   copyIncome,
   dropOdds,
   freeBoxWaitMs,
@@ -69,6 +71,31 @@ export class TycoonService {
       include: RELATIONS,
     });
     return toStateView(player, this.clock.now());
+  }
+
+  /** Who earns the most, with their best character. Balances stay private. */
+  async leaderboard() {
+    const players = await this.prisma.tycoonPlayer.findMany({
+      where: { user: ACTIVE_MEMBER },
+      include: { ...RELATIONS, user: PERSON },
+    });
+    return players
+      .map((player) => {
+        const income = (copy: Copy) => copyIncome(copy, 0);
+        const [best] = player.units.map(asCopy).sort((a, b) => income(b) - income(a));
+        return {
+          ...player.user,
+          incomePerSecond: playerRate(player),
+          discovered: player.discoveries.length,
+          best: best ?? null,
+        };
+      })
+      .sort(
+        (a, b) =>
+          b.incomePerSecond - a.incomePerSecond ||
+          b.discovered - a.discovered ||
+          a.displayName.localeCompare(b.displayName),
+      );
   }
 
   collect(userId: string, revision: number) {

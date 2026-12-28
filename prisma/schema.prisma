@@ -37,6 +37,19 @@ model User {
   invitations   Invitation[]
   templateEdits EmailTemplate[]
   tycoon        TycoonPlayer?
+
+  events          Event[]
+  attendances     Attendance[]
+  polls           Poll[]
+  votes           PollVote[]
+  paidExpenses    Expense[]      @relation("paidBy")
+  addedExpenses   Expense[]      @relation("createdBy")
+  expenseShares   ExpenseShare[]
+  settlementsFrom Settlement[]   @relation("from")
+  settlementsTo   Settlement[]   @relation("to")
+  settlements     Settlement[]   @relation("createdBy")
+  notifications   Notification[] @relation("recipient")
+  caused          Notification[] @relation("actor")
 }
 
 /// Nexo Tycoon. Rules and prices live in src/tycoon/catalog.ts.
@@ -137,4 +150,142 @@ model EmailTemplate {
   updatedById String?  @db.Uuid
 
   updatedBy User? @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+}
+
+// The ids of events, polls, expenses and settlements come from the client, so
+// that a repeated request is recognised (see src/common/repeatable.ts).
+
+model Event {
+  id          String   @id @db.Uuid
+  title       String
+  place       String
+  startsAt    DateTime
+  createdAt   DateTime
+  createdById String   @db.Uuid
+
+  createdBy   User         @relation(fields: [createdById], references: [id])
+  attendances Attendance[]
+
+  @@index([startsAt])
+}
+
+/// Somebody who is going to an event.
+model Attendance {
+  eventId String @db.Uuid
+  userId  String @db.Uuid
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([eventId, userId])
+  @@index([userId])
+}
+
+model Poll {
+  id          String    @id @db.Uuid
+  question    String
+  createdAt   DateTime
+  closedAt    DateTime?
+  createdById String    @db.Uuid
+
+  createdBy User         @relation(fields: [createdById], references: [id])
+  options   PollOption[]
+  votes     PollVote[]
+}
+
+model PollOption {
+  id       String @id @default(uuid()) @db.Uuid
+  pollId   String @db.Uuid
+  position Int
+  text     String
+
+  poll  Poll       @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  votes PollVote[]
+
+  @@index([pollId])
+}
+
+/// The primary key allows one vote per person.
+model PollVote {
+  pollId   String @db.Uuid
+  userId   String @db.Uuid
+  optionId String @db.Uuid
+
+  poll   Poll       @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  user   User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  option PollOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+
+  @@id([pollId, userId])
+  @@index([optionId])
+}
+
+/// Money is kept in whole cents. The shares add up to the expense.
+model Expense {
+  id          String   @id @db.Uuid
+  title       String
+  cents       Int
+  createdAt   DateTime
+  paidById    String   @db.Uuid
+  createdById String   @db.Uuid
+
+  paidBy    User           @relation("paidBy", fields: [paidById], references: [id])
+  createdBy User           @relation("createdBy", fields: [createdById], references: [id])
+  shares    ExpenseShare[]
+
+  @@index([createdAt])
+}
+
+model ExpenseShare {
+  expenseId String @db.Uuid
+  userId    String @db.Uuid
+  cents     Int
+
+  expense Expense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id])
+
+  @@id([expenseId, userId])
+}
+
+/// A debt that was paid outside the app.
+model Settlement {
+  id          String   @id @db.Uuid
+  cents       Int
+  createdAt   DateTime
+  fromId      String   @db.Uuid
+  toId        String   @db.Uuid
+  createdById String   @db.Uuid
+
+  from      User @relation("from", fields: [fromId], references: [id])
+  to        User @relation("to", fields: [toId], references: [id])
+  createdBy User @relation("createdBy", fields: [createdById], references: [id])
+
+  @@index([createdAt])
+}
+
+enum NotificationKind {
+  EVENT
+  EVENT_CANCELLED
+  POLL
+  POLL_CLOSED
+  EXPENSE
+  EXPENSE_REMOVED
+  SETTLEMENT
+  SETTLEMENT_REMOVED
+}
+
+/// One row per person who is told.
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @db.Uuid
+  actorId   String           @db.Uuid
+  kind      NotificationKind
+  /// The title or question it is about, or an amount in cents.
+  subject   String
+  createdAt DateTime
+  readAt    DateTime?
+
+  user  User @relation("recipient", fields: [userId], references: [id], onDelete: Cascade)
+  actor User @relation("actor", fields: [actorId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
 }

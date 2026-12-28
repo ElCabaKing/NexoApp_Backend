@@ -148,25 +148,33 @@ An idle game with boxes of random rewards. Odds, prices and income live in
 `src/tycoon/catalog.ts`. The server decides every roll, timer and balance; the
 coins are fictional. Members only: the admin account gets 403.
 
-| Route                         | Body                    | Response besides `state`                                                                     |
-| ----------------------------- | ----------------------- | -------------------------------------------------------------------------------------------- |
-| `GET /tycoon`                 |                         | the state itself                                                                             |
-| `GET /tycoon/leaderboard`     |                         | players by income: `[{ id, displayName, incomePerSecond, discovered, best }]`, without coins |
-| `POST /tycoon/collect`        | `{ revision }`          | `collected`                                                                                  |
-| `POST /tycoon/taps`           | `{ revision, taps }`    | `taps` counted, `earned`                                                                     |
-| `POST /tycoon/boxes`          | `{ revision, payment }` | `reward`                                                                                     |
-| `POST /tycoon/units/:id/sell` | `{ revision }`          | `earned`                                                                                     |
-| `POST /tycoon/upgrades/:key`  | `{ revision }`          |                                                                                              |
-| `POST /tycoon/items/:key/use` | `{ revision }`          | `earned`, only for `HOURS`                                                                   |
+| Route                         | Body                           | Response besides `state`                                                                     |
+| ----------------------------- | ------------------------------ | -------------------------------------------------------------------------------------------- |
+| `GET /tycoon`                 |                                | the state itself                                                                             |
+| `GET /tycoon/leaderboard`     |                                | players by income: `[{ id, displayName, incomePerSecond, discovered, best }]`, without coins |
+| `POST /tycoon/collect`        | `{ revision }`                 | `collected`                                                                                  |
+| `POST /tycoon/taps`           | `{ revision, taps }`           | `taps` counted, `earned`                                                                     |
+| `POST /tycoon/boxes`          | `{ revision, payment }`        | `reward`                                                                                     |
+| `POST /tycoon/boxes/batch`    | `{ revision }`                 | `rewards`: ten paid boxes, fewer if the slots run out                                        |
+| `POST /tycoon/units/:id/sell` | `{ revision }`                 | `earned`                                                                                     |
+| `POST /tycoon/auto-sell`      | `{ revision, mode, versions }` |                                                                                              |
+| `POST /tycoon/upgrades/:key`  | `{ revision }`                 |                                                                                              |
+| `POST /tycoon/items/:key/use` | `{ revision }`                 | `earned`, only for `HOURS`                                                                   |
 
 Each tap takes a minute off the free box and pays 200 % of the income of a
 second. They are sent in groups of up to 50, and only five per second count.
+
+`mode` of the automatic sale is `OFF`, `REPEATED` (only the first copy of each
+version is kept) or `CHOSEN` (those in `versions`, like `ECL:GOLD`, which must
+have been obtained before). It applies to what comes out of boxes from then on:
+the `reward` then has `sold`, the coins, and no `unitId`.
 
 `payment` is `free` or `coins`. Every action carries the `revision` of the state
 it was decided on and answers with the new one, so a repeated tap or a second
 device gets `409` with `code: "STATE_CHANGED"` instead of paying twice; the
 client should load the state again. Other refusals are `409` too:
-`BOX_NOT_READY`, `NOT_ENOUGH_COINS`, `NO_FREE_SLOT`, `MAX_LEVEL`, `NO_ITEM`.
+`BOX_NOT_READY`, `NOT_ENOUGH_COINS`, `NO_FREE_SLOT`, `MAX_LEVEL`, `NO_ITEM`,
+`NOT_DISCOVERED`.
 
 ### Plans, expenses and notifications
 

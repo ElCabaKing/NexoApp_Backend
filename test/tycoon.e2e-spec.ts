@@ -54,6 +54,7 @@ describe('Nexo Tycoon', () => {
       isNew: true,
       income: 2,
       unitId: res.body.state.units[0].id,
+      sold: null,
     });
     expect(res.body.state).toMatchObject({
       guaranteed: false,
@@ -258,6 +259,142 @@ describe('Nexo Tycoon', () => {
       for (const taps of [0, -5, 51, 1.5, '5']) {
         expect((await play('taps', { taps })).status).toBe(400);
       }
+    });
+  });
+
+  describe('automatic sale', () => {
+    /** ECL Normal, and then ECL Gold. */
+    const NORMAL = [0, 0];
+    const GOLD = [0, 0.8];
+    const open = async (rolls: number[]) => {
+      await setPlayer('guaranteed = true, coins = 12000');
+      t.dice.next(...rolls);
+      const res = await play('boxes', { payment: 'coins' });
+      expect(res.status).toBe(200);
+      return res.body;
+    };
+    beforeEach(() => state());
+
+    it('is off at first, so repeated characters stay', async () => {
+      expect((await state()).autoSell).toEqual({ mode: 'OFF', versions: [] });
+      await open(NORMAL);
+      expect((await open(NORMAL)).state.units).toHaveLength(2);
+    });
+
+    it('can keep only the first of each version', async () => {
+      const set = await play('auto-sell', { mode: 'REPEATED', versions: [] });
+      expect(set.body.state.autoSell.mode).toBe('REPEATED');
+      expect((await open(NORMAL)).reward).toMatchObject({ isNew: true, sold: null });
+      const again = await open(NORMAL);
+      expect(again.reward).toEqual({
+        kind: 'character',
+        key: 'ECL',
+        variant: 'NORMAL',
+        isNew: false,
+        income: 2,
+        unitId: null,
+        sold: 1800,
+      });
+      expect(again.state).toMatchObject({ coins: 1800, slots: { used: 1 } });
+      // Another version of the same character is a new one.
+      expect((await open(GOLD)).state.units).toHaveLength(2);
+    });
+
+    it('can sell only the chosen versions', async () => {
+      await open(NORMAL);
+      await open(GOLD);
+      const set = await play('auto-sell', { mode: 'CHOSEN', versions: ['ECL:NORMAL'] });
+      expect(set.body.state.autoSell).toEqual({ mode: 'CHOSEN', versions: ['ECL:NORMAL'] });
+      // What is already in the lair is not touched.
+      expect(set.body.state.units).toHaveLength(2);
+      expect((await open(NORMAL)).reward.sold).toBe(1800);
+      expect((await open(GOLD)).reward.sold).toBeNull();
+      // The choice is kept while another mode is used.
+      const off = await play('auto-sell', { mode: 'OFF', versions: ['ECL:NORMAL'] });
+      expect(off.body.state.autoSell.versions).toEqual(['ECL:NORMAL']);
+      expect((await open(NORMAL)).reward.sold).toBeNull();
+      const none = await play('auto-sell', { mode: 'CHOSEN', versions: [] });
+      expect(none.body.state.autoSell.versions).toEqual([]);
+    });
+
+    it('refuses versions never obtained and bad input', async () => {
+      await open(NORMAL);
+      const mode = 'CHOSEN';
+      const unknown = await play('auto-sell', { mode, versions: ['ECL:NORMAL', 'GOYO:LUCKY'] });
+      expect(unknown.status).toBe(409);
+      expect(unknown.body.code).toBe('NOT_DISCOVERED');
+      expect((await state()).autoSell).toEqual({ mode: 'OFF', versions: [] });
+      for (const bad of [
+        { mode: 'ALL', versions: [] },
+        { mode },
+        { mode, versions: [1] },
+        { mode, versions: ['ECL:NORMAL', 'ECL:NORMAL'] },
+      ]) {
+        expect((await play('auto-sell', bad)).status).toBe(400);
+      }
+    });
+  });
+
+  describe('ten boxes at once', () => {
+    beforeEach(() => state());
+
+    it('cost ten times as much and tell what each one gave', async () => {
+      expect((await state()).boxBatch).toBe(10);
+      await setPlayer('coins = 130000, guaranteed = false');
+      // A lucky box, the character it makes sure, an x2 and then ECL.
+      t.dice.next(0.6, 0, 0, 0.3);
+      for (let i = 0; i < 7; i++) t.dice.next(0.62, 0);
+      const { body, status } = await play('boxes/batch');
+      expect(status).toBe(200);
+      expect((body.rewards as { kind: string }[]).map(({ kind }) => kind)).toEqual([
+        'item',
+        'character',
+        'item',
+        ...Array(7).fill('character'),
+      ]);
+      expect(body.rewards[1]).toMatchObject({ key: 'ECL', isNew: true });
+      expect(body.rewards[3]).toMatchObject({ key: 'ECL', isNew: false });
+      expect(body.state).toMatchObject({
+        coins: 10_000,
+        slots: { used: 8 },
+        bag: { DOUBLE: 1 },
+        discovered: ['ECL:NORMAL'],
+      });
+      const ids = (body.state.units as { id: string }[]).map(({ id }) => id);
+      expect(ids).toContain(body.rewards[9].unitId);
+    });
+
+    it('stop when there is no slot left, and charge only the opened ones', async () => {
+      for (let i = 0; i < 8; i++) await addUnit('XX');
+      await setPlayer('coins = 120000, guaranteed = false');
+      for (let i = 0; i < 10; i++) t.dice.next(0.62, 0);
+      const { body } = await play('boxes/batch');
+      expect(body.rewards).toHaveLength(2);
+      expect(body.state).toMatchObject({ coins: 96_000, slots: { used: 10 } });
+      await setPlayer('coins = 120000');
+      expect((await play('boxes/batch')).body.code).toBe('NO_FREE_SLOT');
+    });
+
+    it('sell the repeated ones on the way, which frees their slots', async () => {
+      await play('auto-sell', { mode: 'REPEATED', versions: [] });
+      for (let i = 0; i < 9; i++) await addUnit('XX');
+      await setPlayer('coins = 120000, guaranteed = false');
+      for (let i = 0; i < 10; i++) t.dice.next(0.62, 0);
+      const { body } = await play('boxes/batch');
+      // The first ECL takes the last slot.
+      expect(body.rewards).toHaveLength(1);
+      await setPlayer('coins = 120000');
+      await query('DELETE FROM "TycoonUnit" WHERE character = $1', ['XX']);
+      for (let i = 0; i < 10; i++) t.dice.next(0.62, 0);
+      const next = await play('boxes/batch');
+      expect(next.body.rewards).toHaveLength(10);
+      expect(next.body.state).toMatchObject({ coins: 18_000, slots: { used: 1 } });
+    });
+
+    it('need the coins for all ten', async () => {
+      await setPlayer('coins = 119999');
+      expect((await play('boxes/batch')).body.code).toBe('NOT_ENOUGH_COINS');
+      expect((await state()).coins).toBe(119_999);
     });
   });
 

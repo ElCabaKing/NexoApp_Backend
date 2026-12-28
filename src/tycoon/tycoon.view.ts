@@ -1,6 +1,8 @@
 import type { TycoonDiscovery, TycoonPlayer, TycoonUnit } from '../generated/prisma/client.js';
 import {
+  type AutoSellMode,
   type BagItem,
+  BOX_BATCH,
   type Character,
   type Item,
   keysOf,
@@ -38,7 +40,9 @@ export type Reward =
       variant: Variant;
       isNew: boolean;
       income: number;
-      unitId: string;
+      /** Null if it was sold at once, for `sold` coins. */
+      unitId: string | null;
+      sold: number | null;
     };
 
 /** The columns hold keys of the catalog; only this module writes them. */
@@ -46,6 +50,9 @@ export const asCopy = ({ character, variant }: { character: string; variant: str
   character: character as Character,
   variant: variant as Variant,
 });
+
+export const versionOf = ({ character, variant }: { character: string; variant: string }) =>
+  `${character}:${variant}`;
 
 export const LEVEL_COLUMN = {
   slots: 'slotsLevel',
@@ -88,6 +95,7 @@ export function toStateView(player: Player, now: Date) {
     doubleUntil: player.doubleUntil,
     freeBoxAt: player.freeBoxAt,
     paidBoxPrice: PAID_BOX_PRICE,
+    boxBatch: BOX_BATCH,
     /** What one tap gives, without x2, and how many count. */
     tap: { coins: rate * TAP_INCOME_SECONDS, skipMs: TAP_SKIP_MS, perSecond: TAPS_PER_SECOND },
     guaranteed: player.guaranteed,
@@ -110,7 +118,11 @@ export function toStateView(player: Player, now: Date) {
         nextValue: price === null ? null : UPGRADE_VALUE[key](level + 1),
       };
     }),
-    discovered: player.discoveries.map(({ character, variant }) => `${character}:${variant}`),
+    discovered: player.discoveries.map(versionOf),
+    autoSell: {
+      mode: player.autoSell as AutoSellMode,
+      versions: player.discoveries.filter(({ autoSell }) => autoSell).map(versionOf),
+    },
     odds: {
       drops: dropOdds(player.luckLevel, player.guaranteed),
       variants: variantOdds(player.luckLevel).map((entry) => ({

@@ -48,11 +48,17 @@ export type Upgrade = keyof typeof UPGRADES;
 export const BAG_ITEMS = ['DOUBLE', 'HOURS'] as const satisfies Item[];
 export type BagItem = (typeof BAG_ITEMS)[number];
 
+/** What happens to a character as it comes out of a box; see TycoonService.draw. */
+export const AUTO_SELL_MODES = ['OFF', 'REPEATED', 'CHOSEN'] as const;
+export type AutoSellMode = (typeof AUTO_SELL_MODES)[number];
+
 export const HOUR_MS = 3_600_000;
 export const DOUBLE_MS = 15 * 60_000;
 export const HOURS_ITEM_SECONDS = 2 * 3600;
 /** Fixed: it does not depend on the income. */
 export const PAID_BOX_PRICE = 12_000;
+/** How many paid boxes can be opened at once. */
+export const BOX_BATCH = 10;
 /** Selling characters alone must not pay for the boxes; see rules.spec.ts. */
 export const SALE_SECONDS = 15 * 60;
 

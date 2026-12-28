@@ -76,6 +76,8 @@ model TycoonPlayer {
   incomeLevel  Int       @default(0)
   storageLevel Int       @default(0)
   freeBoxLevel Int       @default(0)
+  // One of AUTO_SELL_MODES in src/tycoon/catalog.ts.
+  autoSell     String    @default("OFF")
 
   user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   units       TycoonUnit[]
@@ -97,9 +99,11 @@ model TycoonUnit {
 
 /// Versions ever obtained; selling a copy does not remove them.
 model TycoonDiscovery {
-  userId    String @db.Uuid
+  userId    String  @db.Uuid
   character String
   variant   String
+  // Chosen to be sold as it comes out of a box, in the CHOSEN mode.
+  autoSell  Boolean @default(false)
 
   player TycoonPlayer @relation(fields: [userId], references: [userId], onDelete: Cascade)
 

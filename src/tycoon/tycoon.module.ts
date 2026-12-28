@@ -15,7 +15,7 @@ import { UuidParam } from '../common/uuid-param.js';
 import type { UserView } from '../users/user.view.js';
 import { BAG_ITEMS, type BagItem, keysOf, type Upgrade, UPGRADES } from './catalog.js';
 import { CryptoDice, Dice } from './dice.js';
-import { ActionDto, OpenBoxDto, TapDto } from './tycoon.dto.js';
+import { ActionDto, AutoSellDto, OpenBoxDto, TapDto } from './tycoon.dto.js';
 import { TycoonService } from './tycoon.service.js';
 
 const oneOf = <K extends string>(keys: readonly K[]) =>
@@ -55,6 +55,12 @@ export class TycoonController {
     return this.tycoon.openBox(user.id, revision, payment);
   }
 
+  @Post('boxes/batch')
+  @HttpCode(200)
+  openBatch(@CurrentUser() user: UserView, @Body() { revision }: ActionDto) {
+    return this.tycoon.openBatch(user.id, revision);
+  }
+
   @Post('units/:id/sell')
   @HttpCode(200)
   sell(
@@ -63,6 +69,12 @@ export class TycoonController {
     @Body() { revision }: ActionDto,
   ) {
     return this.tycoon.sell(user.id, revision, id);
+  }
+
+  @Post('auto-sell')
+  @HttpCode(200)
+  setAutoSell(@CurrentUser() user: UserView, @Body() { revision, mode, versions }: AutoSellDto) {
+    return this.tycoon.setAutoSell(user.id, revision, mode, versions);
   }
 
   @Post('upgrades/:key')

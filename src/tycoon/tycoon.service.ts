@@ -1,9 +1,12 @@
+import { randomUUID } from 'node:crypto';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Clock } from '../clock/clock.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
+  type AutoSellMode,
   type BagItem,
+  BOX_BATCH,
   DOUBLE_MS,
   HOURS_ITEM_SECONDS,
   PAID_BOX_PRICE,
@@ -36,10 +39,17 @@ import {
   slotsOf,
   type StateView,
   toStateView,
+  versionOf,
 } from './tycoon.view.js';
 
 type Refusal =
-  'STATE_CHANGED' | 'BOX_NOT_READY' | 'NOT_ENOUGH_COINS' | 'NO_FREE_SLOT' | 'MAX_LEVEL' | 'NO_ITEM';
+  | 'STATE_CHANGED'
+  | 'BOX_NOT_READY'
+  | 'NOT_ENOUGH_COINS'
+  | 'NO_FREE_SLOT'
+  | 'MAX_LEVEL'
+  | 'NO_ITEM'
+  | 'NOT_DISCOVERED';
 
 const refuse = (code: Refusal, message: string) =>
   new ConflictException({ statusCode: 409, code, message });
@@ -139,7 +149,20 @@ export class TycoonService {
       } else {
         pay(player, PAID_BOX_PRICE);
       }
-      return { reward: await this.draw(turn) };
+      const [reward] = await this.openAll(turn, 1);
+      return { reward };
+    });
+  }
+
+  /** Needs the coins for all of them, but charges only those that fit in the lair. */
+  openBatch(userId: string, revision: number) {
+    return this.act(userId, revision, async (turn) => {
+      const { player } = turn;
+      if (player.units.length >= slotsOf(player)) throw refuse('NO_FREE_SLOT', 'No free slot');
+      pay(player, BOX_BATCH * PAID_BOX_PRICE);
+      const rewards = await this.openAll(turn, BOX_BATCH);
+      player.coins += BigInt((BOX_BATCH - rewards.length) * PAID_BOX_PRICE);
+      return { rewards };
     });
   }
 
@@ -151,6 +174,26 @@ export class TycoonService {
       const earned = saleValue(asCopy(unit));
       player.coins += BigInt(earned);
       return { earned };
+    });
+  }
+
+  /** Only affects what comes out of boxes from now on. */
+  setAutoSell(userId: string, revision: number, mode: AutoSellMode, versions: string[]) {
+    return this.act(userId, revision, async ({ tx, player }) => {
+      const discovered = new Set(player.discoveries.map(versionOf));
+      if (!versions.every((version) => discovered.has(version))) {
+        throw refuse('NOT_DISCOVERED', 'Only versions obtained before can be chosen');
+      }
+      player.autoSell = mode;
+      for (const { character, variant, autoSell } of player.discoveries) {
+        const chosen = versions.includes(versionOf({ character, variant }));
+        if (chosen === autoSell) continue;
+        await tx.tycoonDiscovery.update({
+          where: { userId_character_variant: { userId, character, variant } },
+          data: { autoSell: chosen },
+        });
+      }
+      return {};
     });
   }
 
@@ -214,7 +257,21 @@ export class TycoonService {
     });
   }
 
-  private async draw({ tx, player, now }: Turn): Promise<Reward> {
+  /** Opens boxes until there is no slot left, and saves what came out. */
+  private async openAll({ tx, player, now }: Turn, count: number): Promise<Reward[]> {
+    const units = player.units.length;
+    const discoveries = player.discoveries.length;
+    const rewards: Reward[] = [];
+    while (rewards.length < count && player.units.length < slotsOf(player)) {
+      rewards.push(this.draw(player, now));
+    }
+    await tx.tycoonUnit.createMany({ data: player.units.slice(units) });
+    await tx.tycoonDiscovery.createMany({ data: player.discoveries.slice(discoveries) });
+    return rewards;
+  }
+
+  /** Changes only `player`. */
+  private draw(player: Player, now: Date): Reward {
     const drop = pickWeighted(dropOdds(player.luckLevel, player.guaranteed), this.dice.roll());
     player.guaranteed = false;
     if (drop.kind === 'item') {
@@ -226,18 +283,36 @@ export class TycoonService {
     const variant = pickWeighted(variantOdds(player.luckLevel), this.dice.roll()).key;
     const copy = { character: drop.key, variant };
     const { userId } = player;
-    const unit = await tx.tycoonUnit.create({ data: { userId, ...copy, createdAt: now } });
-    const { count } = await tx.tycoonDiscovery.createMany({
-      data: { userId, ...copy },
-      skipDuplicates: true,
-    });
+    const income = copyIncome(copy, player.incomeLevel);
+    const known = player.discoveries.find((found) => versionOf(found) === versionOf(copy));
+    // Never the first copy of a version: neither mode applies to an unknown one.
+    if (
+      known &&
+      (player.autoSell === 'REPEATED' || (player.autoSell === 'CHOSEN' && known.autoSell))
+    ) {
+      const sold = saleValue(copy);
+      player.coins += BigInt(sold);
+      return {
+        kind: 'character',
+        key: drop.key,
+        variant,
+        isNew: false,
+        income,
+        unitId: null,
+        sold,
+      };
+    }
+    const id = randomUUID();
+    player.units.push({ id, userId, ...copy, createdAt: now });
+    if (!known) player.discoveries.push({ userId, ...copy, autoSell: false });
     return {
       kind: 'character',
       key: drop.key,
       variant,
-      isNew: count === 1,
-      income: copyIncome(copy, player.incomeLevel),
-      unitId: unit.id,
+      isNew: !known,
+      income,
+      unitId: id,
+      sold: null,
     };
   }
 

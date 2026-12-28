@@ -1,0 +1,152 @@
+# NexoApp backend
+
+API of a private, invitation-only app for a group of friends. NestJS 12, Prisma 7,
+PostgreSQL. All routes are under `/api` and speak JSON.
+
+## Local setup
+
+Requires Node 24 or newer and Docker.
+
+```sh
+npm ci
+npm run db:up                  # Postgres on localhost:55432
+docker exec nexoapp-test-db createdb -U nexoapp nexoapp_dev
+```
+
+`npm run env:init` creates `.env` from `env.example` with a random `JWT_SECRET`
+and admin password. Fill in `DATABASE_URL` (the local one is in `env.example`)
+and `ADMIN_EMAIL`. Then:
+
+```sh
+npm run build
+npx prisma migrate deploy
+npm start                      # http://localhost:3000/api/health
+```
+
+With `EMAIL_PROVIDER=log` no email is sent: the message and its invite link are
+printed to the console. The database container keeps its data in memory, so it is
+lost when the container is removed.
+
+| Command                           | Purpose                                                                                            |
+| --------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `npm test`                        | Unit tests                                                                                         |
+| `npm run test:e2e`                | HTTP tests against Postgres. **Wipes** `TEST_DATABASE_URL` (default: `nexoapp_test` on port 55432) |
+| `npm run lint` / `npm run format` | ESLint and Prettier                                                                                |
+| `npm run typecheck`               | Type check, tests included (run `npm run build` or `npm run prisma:generate` first)                |
+| `npm run start:dev`               | Build and start                                                                                    |
+
+After changing `prisma/schema.prisma`, create a migration with
+`npx prisma migrate dev`. The partial unique indexes in the first migration are
+hand written; keep them.
+
+## Environment variables
+
+| Name                            | Required     | Notes                                                           |
+| ------------------------------- | ------------ | --------------------------------------------------------------- |
+| `DATABASE_URL`                  | yes          | PostgreSQL connection string                                    |
+| `JWT_SECRET`                    | yes          | 32 characters or more                                           |
+| `FRONTEND_URL`                  | yes          | Public origin of the web app, used in invite links              |
+| `EMAIL_PROVIDER`                | yes          | `brevo`, or `log` outside production                            |
+| `BREVO_API_KEY`, `EMAIL_FROM`   | with `brevo` | The sender must be verified in Brevo                            |
+| `EMAIL_FROM_NAME`               | no           | Defaults to `APP_NAME`                                          |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | first start  | Creates the admin if none exists; never changes an existing one |
+| `APP_NAME`                      | no           | Default `NexoApp`                                               |
+| `NODE_ENV`                      | no           | `development` (default), `test`, `production`                   |
+| `PORT`                          | no           | Default `3000`                                                  |
+| `TRUST_PROXY_HOPS`              | no           | Default `0`, `1` in production                                  |
+
+The process refuses to start when the configuration is invalid.
+
+## Deploying to Render
+
+1. Create a PostgreSQL database (for example Prisma Postgres) and copy its
+   direct `postgres://` connection string, with TLS enabled.
+2. Create a Blueprint from this repository; `render.yaml` defines the service.
+3. Fill in the variables Render asks for (all the `sync: false` ones).
+4. After the first start, sign in as the admin. `ADMIN_EMAIL` and
+   `ADMIN_PASSWORD` can then be removed from the environment (both together).
+5. Point the frontend's `/api/*` rewrite at this service.
+
+Each start runs `prisma migrate deploy` before the server. Free services sleep
+when idle, so the first request after a pause is slow. Render blocks SMTP ports
+on free services, which is why email goes through Brevo's HTTP API.
+
+## Terms
+
+`src/invitations/terms.ts` holds the version people must accept to join; the text
+lives in the web app (`src/features/terms`). When the text changes, change both
+versions together. Each member stores the accepted version and the time.
+
+## Proxies and rate limits
+
+Login, refresh, invitation lookup and acceptance are rate limited per client
+address (login also per address and email). Counters live in memory, which fits
+a single instance and resets on restart.
+
+The client address comes from `X-Forwarded-For`, trusting `TRUST_PROXY_HOPS`
+entries from the right. Too high a value lets a client forge its address and
+escape the limits; too low a value makes everyone share a proxy's address, so
+one person can exhaust the limit for all. The default of 1 is the safe starting
+point. The real number of hops behind Render, especially through a static site
+rewrite, has **not been verified**: check the addresses seen after deploying and
+adjust.
+
+No CORS headers are sent: the web app must call the API on its own origin.
+
+## Email templates
+
+The admin edits them in the app, or through `/api/admin/email-templates`. They
+are read from the database on every send, so a change applies to the next email
+without a restart. The default is inserted when missing and refreshed at startup
+until somebody edits it; an edited template is never overwritten.
+
+The `invitation` template accepts `{{inviteUrl}}`, `{{appName}}`,
+`{{inviterName}}`, `{{expiresAt}}` and `{{appUrl}}` (the public address of the web
+app, for images and links). `{{inviteUrl}}` is mandatory in both the
+HTML and the text body, and unknown placeholders are rejected. Values are HTML
+escaped in the HTML body only. Preview renders an unsaved draft with sample
+values; "test" sends the saved template to the admin's own address.
+
+## API
+
+`user` is `{ id, email, displayName, role }`; `role` is `ADMIN` or `MEMBER`.
+Authenticated routes take `Authorization: Bearer <accessToken>` (15 minutes).
+
+| Route                          | Body                                             | Response                                                                                             |
+| ------------------------------ | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `GET /health`                  |                                                  | `{ status }`                                                                                         |
+| `POST /auth/login`             | `{ email, password }`                            | `{ accessToken, user }` and the refresh cookie                                                       |
+| `POST /auth/refresh`           |                                                  | `{ accessToken, user }` and a new cookie                                                             |
+| `POST /auth/logout`            |                                                  | 204                                                                                                  |
+| `GET /auth/me`                 |                                                  | `user`                                                                                               |
+| `POST /auth/invitation-info`   | `{ token }`                                      | `{ email, expiresAt }`                                                                               |
+| `POST /auth/accept-invitation` | `{ token, displayName, password, termsVersion }` | As login. Password: 10 to 128 characters. 409 `TERMS_OUTDATED` unless the version is the current one |
+| `GET /members`                 |                                                  | `[{ id, displayName }]`: everyone who joined, without the admin                                      |
+
+Admin only:
+
+| Route                                      | Body                             | Response                                         |
+| ------------------------------------------ | -------------------------------- | ------------------------------------------------ |
+| `GET /admin/invitations`                   |                                  | `invitation[]`                                   |
+| `POST /admin/invitations`                  | `{ email }`                      | `invitation` (201), 409 if registered or invited |
+| `POST /admin/invitations/:id/resend`       |                                  | `invitation`, with a new link                    |
+| `DELETE /admin/invitations/:id`            |                                  | 204                                              |
+| `GET /admin/email-templates`               |                                  | `template[]`                                     |
+| `GET /admin/email-templates/:key`          |                                  | `template`                                       |
+| `PUT /admin/email-templates/:key`          | `{ subject, html, text }`        | `template`                                       |
+| `POST /admin/email-templates/:key/preview` | any of `subject`, `html`, `text` | `{ subject, html, text }`                        |
+| `POST /admin/email-templates/:key/test`    |                                  | `{ to, delivery }`, `sent` or `failed`           |
+
+- `invitation`: `{ id, email, status, createdAt, expiresAt, delivery: { status, lastSentAt, error } }`,
+  with `status` `pending`, `accepted`, `revoked` or `expired` and
+  `delivery.status` `pending`, `sent` or `failed`. A failed send still returns 201.
+- `template`: `{ key, subject, html, text, updatedAt, placeholders, requiredPlaceholders }`.
+
+### Refresh behaviour
+
+The refresh token is an `httpOnly`, `SameSite=Strict` cookie (`Secure` in
+production) scoped to `/api/auth`, valid 30 days and replaced on every use.
+Reusing a replaced token revokes the whole session, except within 10 seconds:
+then the answer is `409` with `code: "REFRESH_CONFLICT"` (two tabs refreshed at
+once) and the client should retry, by which time the browser holds the new
+cookie.

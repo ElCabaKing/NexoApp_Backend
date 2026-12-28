@@ -1,0 +1,19 @@
+# Local test database only. The credentials are throwaway values.
+name: nexoapp
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: nexoapp-test-db
+    environment:
+      POSTGRES_USER: nexoapp
+      POSTGRES_PASSWORD: nexoapp
+      POSTGRES_DB: nexoapp_test
+    ports:
+      - '127.0.0.1:55432:5432'
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U nexoapp -d nexoapp_test']
+      interval: 2s
+      timeout: 3s
+      retries: 30

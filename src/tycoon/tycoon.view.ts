@@ -4,6 +4,9 @@ import {
   type Character,
   type Item,
   keysOf,
+  TAP_INCOME_SECONDS,
+  TAP_SKIP_MS,
+  TAPS_PER_SECOND,
   UPGRADES,
   type Upgrade,
   type Variant,
@@ -85,6 +88,8 @@ export function toStateView(player: Player, now: Date) {
     doubleUntil: player.doubleUntil,
     freeBoxAt: player.freeBoxAt,
     paidBoxPrice: paidBoxPrice(rate),
+    /** What one tap gives, without x2, and how many count. */
+    tap: { coins: rate * TAP_INCOME_SECONDS, skipMs: TAP_SKIP_MS, perSecond: TAPS_PER_SECOND },
     guaranteed: player.guaranteed,
     slots: { used: player.units.length, total: slotsOf(player) },
     bag: { DOUBLE: player.doubleItems, HOURS: player.hoursItems } satisfies Record<BagItem, number>,

@@ -196,6 +196,62 @@ describe('Nexo Tycoon', () => {
     expect(next.body.state.guaranteed).toBe(false);
   });
 
+  describe('taps', () => {
+    it('take a minute off the free box and pay twice the income of a second', async () => {
+      await addUnit('GOYO');
+      await setPlayer('"freeBoxAt" = "freeBoxAt" + interval \'12 hours\'');
+      const before = await state();
+      expect(before.tap).toEqual({ coins: 240, skipMs: 60_000, perSecond: 5 });
+      const res = await play('taps', { taps: 5 });
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ taps: 5, earned: 1200, state: { coins: 1200 } });
+      const skipped = Date.parse(before.freeBoxAt) - Date.parse(res.body.state.freeBoxAt);
+      expect(skipped).toBe(5 * 60_000);
+    });
+
+    it('pay double during x2', async () => {
+      await addUnit('GOYO');
+      await setPlayer('"doubleItems" = 1');
+      await play('items/DOUBLE/use');
+      expect((await play('taps', { taps: 1 })).body.earned).toBe(480);
+    });
+
+    it('can make the box ready, and never save time for the next one', async () => {
+      t.dice.next(0, 0);
+      await play('boxes', { payment: 'free' });
+      await setPlayer('"freeBoxAt" = "freeBoxAt" - interval \'11 hours 50 minutes\'');
+      const { state: after } = (await play('taps', { taps: 50 })).body;
+      expect(after.freeBoxAt).toBe(after.now);
+      t.dice.next(0, 0);
+      const box = await play('boxes', { payment: 'free' });
+      expect(box.status).toBe(200);
+      const wait = Date.parse(box.body.state.freeBoxAt) - Date.parse(box.body.state.now);
+      expect(wait).toBe(12 * HOUR * 1000);
+    });
+
+    it('leave a box that was already ready as it was', async () => {
+      const { freeBoxAt } = await state();
+      expect((await play('taps', { taps: 3 })).body.state.freeBoxAt).toBe(freeBoxAt);
+    });
+
+    it('are limited by the server to five per second', async () => {
+      await addUnit('GOYO');
+      expect((await play('taps', { taps: 50 })).body.taps).toBe(50);
+      expect((await play('taps', { taps: 50 })).body.taps).toBeLessThan(25);
+      t.clock.advance(3600);
+      expect((await play('taps', { taps: 50 })).body.taps).toBe(50);
+    });
+
+    it('are counted once, and refused when they make no sense', async () => {
+      const { revision } = await state();
+      const twice = await Promise.all([1, 2].map(() => act('taps', { revision, taps: 5 })));
+      expect(twice.map((r) => r.status).sort()).toEqual([200, 409]);
+      for (const taps of [0, -5, 51, 1.5, '5']) {
+        expect((await play('taps', { taps })).status).toBe(400);
+      }
+    });
+  });
+
   it('rejects bad input, visitors and the admin account', async () => {
     await act('boxes', { revision: 0, payment: 'stolen' }).expect(400);
     await act('collect', {}).expect(400);

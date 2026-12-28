@@ -52,6 +52,8 @@ model TycoonPlayer {
   collectedAt  DateTime
   freeBoxAt    DateTime
   doubleUntil  DateTime?
+  // Limits the taps per second; see allowedTaps in src/tycoon/rules.ts.
+  tapsSince    DateTime?
   // The next box gives a character. True at first, so that everybody starts with one.
   guaranteed   Boolean   @default(true)
   doubleItems  Int       @default(0)

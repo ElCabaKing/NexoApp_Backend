@@ -56,4 +56,11 @@ export const PAID_BOX_SECONDS = 3 * 3600;
 export const PAID_BOX_MINIMUM = 100_000;
 export const SALE_SECONDS = 30 * 60;
 
+/** Tapping: each tap advances the free box and pays 200 % of the income of a second. */
+export const TAP_SKIP_MS = 60_000;
+export const TAP_INCOME_SECONDS = 2;
+export const TAPS_PER_SECOND = 5;
+/** Also the most that can be sent at once: ten seconds of tapping. */
+export const TAP_BURST = 50;
+
 export const keysOf = <K extends string>(record: Record<K, unknown>) => Object.keys(record) as K[];

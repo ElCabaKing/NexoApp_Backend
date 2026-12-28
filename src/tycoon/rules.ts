@@ -6,6 +6,9 @@ import {
   PAID_BOX_MINIMUM,
   PAID_BOX_SECONDS,
   SALE_SECONDS,
+  TAP_BURST,
+  TAP_INCOME_SECONDS,
+  TAPS_PER_SECOND,
   type Character,
   type Item,
   type Upgrade,
@@ -130,3 +133,23 @@ export function accruedBetween({ rate, from, to, fullAt, doubleUntil }: Accrual)
   const doubled = Math.max(0, Math.min(end, doubleUntil) - from);
   return BigInt(Math.round(rate * 100)) * BigInt(end - from + doubled);
 }
+
+const TAP_MS = 1000 / TAPS_PER_SECOND;
+
+/**
+ * Taps are limited by an allowance that refills over time. `since` is the time
+ * from which it has been refilling; null means that nothing was ever spent.
+ */
+const refillingSince = (since: number | null, now: number) =>
+  Math.max(since ?? 0, now - TAP_BURST * TAP_MS);
+
+export const allowedTaps = (since: number | null, now: number) =>
+  Math.max(0, Math.floor((now - refillingSince(since, now)) / TAP_MS));
+
+/** The new `since` after spending some taps. */
+export const tapsSpent = (since: number | null, now: number, taps: number) =>
+  refillingSince(since, now) + taps * TAP_MS;
+
+/** What some taps earn, in 1/100,000 coin. */
+export const tapIncome = (rate: number, taps: number, doubled: boolean): bigint =>
+  BigInt(Math.round(rate * 100)) * BigInt(taps * TAP_INCOME_SECONDS * 1000 * (doubled ? 2 : 1));

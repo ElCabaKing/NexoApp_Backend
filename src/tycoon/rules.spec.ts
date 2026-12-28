@@ -10,6 +10,9 @@ import {
   UNITS_PER_COIN,
   upgradePrice,
   variantOdds,
+  allowedTaps,
+  tapIncome,
+  tapsSpent,
 } from './rules.js';
 
 const HOUR = 3_600_000;
@@ -75,6 +78,21 @@ describe('tycoon rules', () => {
   it('prices boxes at three hours of income with a minimum', () => {
     expect(paidBoxPrice(0)).toBe(100_000);
     expect(paidBoxPrice(100)).toBe(1_080_000);
+  });
+
+  it('accepts a burst of taps and then five per second', () => {
+    expect(allowedTaps(null, 50_000)).toBe(50);
+    expect(allowedTaps(49_000, 50_000)).toBe(5);
+    expect(allowedTaps(49_900, 50_000)).toBe(0);
+    expect(allowedTaps(0, 50_000)).toBe(50);
+    // A full allowance that spends five has forty-five left.
+    expect(allowedTaps(tapsSpent(null, 50_000, 5), 50_000)).toBe(45);
+    expect(allowedTaps(tapsSpent(0, 50_000, 50), 50_000)).toBe(0);
+  });
+
+  it('pays each tap two seconds of income, x2 included', () => {
+    expect(tapIncome(2.1, 1, false)).toBe(420_000n);
+    expect(tapIncome(2, 10, true)).toBe(80n * UNITS_PER_COIN);
   });
 
   it('raises upgrade prices and stops at the maximum level', () => {

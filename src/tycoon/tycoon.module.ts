@@ -17,7 +17,7 @@ import { UuidParam } from '../common/uuid-param.js';
 import type { UserView } from '../users/user.view.js';
 import { BAG_ITEMS, type BagItem, keysOf, type Upgrade, UPGRADES } from './catalog.js';
 import { CryptoDice, Dice } from './dice.js';
-import { ActionDto, OpenBoxDto } from './tycoon.dto.js';
+import { ActionDto, OpenBoxDto, TapDto } from './tycoon.dto.js';
 import { TycoonService } from './tycoon.service.js';
 
 /** The admin account only manages: it does not play. */
@@ -46,6 +46,12 @@ export class TycoonController {
   @HttpCode(200)
   collect(@CurrentUser() user: UserView, @Body() { revision }: ActionDto) {
     return this.tycoon.collect(user.id, revision);
+  }
+
+  @Post('taps')
+  @HttpCode(200)
+  tap(@CurrentUser() user: UserView, @Body() { revision, taps }: TapDto) {
+    return this.tycoon.tap(user.id, revision, taps);
   }
 
   @Post('boxes')

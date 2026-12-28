@@ -152,10 +152,14 @@ coins are fictional. Members only: the admin account gets 403.
 | ----------------------------- | ----------------------- | -------------------------- |
 | `GET /tycoon`                 |                         | the state itself           |
 | `POST /tycoon/collect`        | `{ revision }`          | `collected`                |
+| `POST /tycoon/taps`           | `{ revision, taps }`    | `taps` counted, `earned`   |
 | `POST /tycoon/boxes`          | `{ revision, payment }` | `reward`                   |
 | `POST /tycoon/units/:id/sell` | `{ revision }`          | `earned`                   |
 | `POST /tycoon/upgrades/:key`  | `{ revision }`          |                            |
 | `POST /tycoon/items/:key/use` | `{ revision }`          | `earned`, only for `HOURS` |
+
+Each tap takes a minute off the free box and pays 200 % of the income of a
+second. They are sent in groups of up to 50, and only five per second count.
 
 `payment` is `free` or `coins`. Every action carries the `revision` of the state
 it was decided on and answers with the new one, so a repeated tap or a second

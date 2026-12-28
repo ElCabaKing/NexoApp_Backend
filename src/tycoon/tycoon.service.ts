@@ -2,15 +2,24 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { Clock } from '../clock/clock.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { type BagItem, DOUBLE_MS, HOURS_ITEM_SECONDS, type Upgrade } from './catalog.js';
+import {
+  type BagItem,
+  DOUBLE_MS,
+  HOURS_ITEM_SECONDS,
+  TAP_SKIP_MS,
+  type Upgrade,
+} from './catalog.js';
 import { Dice } from './dice.js';
 import {
+  allowedTaps,
   copyIncome,
   dropOdds,
   freeBoxWaitMs,
   paidBoxPrice,
   pickWeighted,
   saleValue,
+  tapIncome,
+  tapsSpent,
   UNITS_PER_COIN,
   upgradePrice,
   variantOdds,
@@ -69,6 +78,27 @@ export class TycoonService {
       player.accrued %= UNITS_PER_COIN;
       player.collectedAt = now;
       return { collected: Number(collected) };
+    });
+  }
+
+  /** Taps over the limit are left out, not refused: `taps` tells how many counted. */
+  tap(userId: string, revision: number, requested: number) {
+    return this.act(userId, revision, ({ player, now }) => {
+      const time = now.getTime();
+      const since = player.tapsSince?.getTime() ?? null;
+      const taps = Math.min(requested, allowedTaps(since, time));
+      player.tapsSince = new Date(tapsSpent(since, time, taps));
+      if (now < player.freeBoxAt) {
+        player.freeBoxAt = new Date(
+          Math.max(time, player.freeBoxAt.getTime() - taps * TAP_SKIP_MS),
+        );
+      }
+      const doubled = player.doubleUntil !== null && now < player.doubleUntil;
+      const income = tapIncome(playerRate(player), taps, doubled);
+      player.coins += income / UNITS_PER_COIN;
+      // Less than a coin, kept for the next time income is collected.
+      player.accrued += income % UNITS_PER_COIN;
+      return { taps, earned: Number(income / UNITS_PER_COIN) };
     });
   }
 

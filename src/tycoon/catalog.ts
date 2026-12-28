@@ -51,10 +51,11 @@ export type BagItem = (typeof BAG_ITEMS)[number];
 export const HOUR_MS = 3_600_000;
 export const DOUBLE_MS = 15 * 60_000;
 export const HOURS_ITEM_SECONDS = 2 * 3600;
-export const PAID_BOX_SECONDS = 3 * 3600;
+export const PAID_BOX_SECONDS = 45 * 60;
 /** Without a minimum, selling everything would make boxes free. */
-export const PAID_BOX_MINIMUM = 100_000;
-export const SALE_SECONDS = 30 * 60;
+export const PAID_BOX_MINIMUM = 12_000;
+/** Opening boxes to sell everything must not make a profit; see rules.spec.ts. */
+export const SALE_SECONDS = 15 * 60;
 
 /** Tapping: each tap advances the free box and pays 200 % of the income of a second. */
 export const TAP_SKIP_MS = 60_000;

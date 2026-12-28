@@ -39,7 +39,7 @@ describe('Nexo Tycoon', () => {
       incomePerSecond: 0,
       guaranteed: true,
       slots: { used: 0, total: 10 },
-      paidBoxPrice: 100_000,
+      paidBoxPrice: 12_000,
       units: [],
       discovered: [],
     });
@@ -93,15 +93,15 @@ describe('Nexo Tycoon', () => {
     expect(results.map((r) => r.status).sort()).toEqual([200, 409, 409]);
     expect(results.find((r) => r.status === 409)?.body.code).toBe('STATE_CHANGED');
     const after = await state();
-    expect(after.coins).toBe(900_000);
+    expect(after.coins).toBe(988_000);
     expect(after.units).toHaveLength(1);
   });
 
   it('opens a paid box only with enough coins', async () => {
     await state();
-    await setPlayer('coins = 99999');
+    await setPlayer('coins = 11999');
     expect((await play('boxes', { payment: 'coins' })).body.code).toBe('NOT_ENOUGH_COINS');
-    expect((await state()).coins).toBe(99_999);
+    expect((await state()).coins).toBe(11_999);
   });
 
   it('opens nothing, and keeps the free box, without a free slot', async () => {
@@ -117,10 +117,10 @@ describe('Nexo Tycoon', () => {
     await play('boxes', { payment: 'free' });
     t.clock.advance(HOUR);
     const [unit] = (await state()).units;
-    expect(unit).toMatchObject({ character: 'ECL', variant: 'GOLD', income: 4, saleValue: 7200 });
+    expect(unit).toMatchObject({ character: 'ECL', variant: 'GOLD', income: 4, saleValue: 3600 });
     const res = await play(`units/${unit.id}/sell`);
     expect(res.status).toBe(200);
-    expect(res.body.state).toMatchObject({ coins: 7200, units: [], discovered: ['ECL:GOLD'] });
+    expect(res.body.state).toMatchObject({ coins: 3600, units: [], discovered: ['ECL:GOLD'] });
     expect(res.body.state.accrued).toBeGreaterThanOrEqual(4 * HOUR);
     expect((await play(`units/${unit.id}/sell`)).status).toBe(404);
   });

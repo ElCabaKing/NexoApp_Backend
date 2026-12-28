@@ -72,12 +72,34 @@ describe('tycoon rules', () => {
     ] as const;
     expect(incomeRate(units, 0)).toBe(4802);
     expect(incomeRate(units, 1)).toBeCloseTo(5042.1);
-    expect(saleValue({ character: 'ECL', variant: 'GOLD' })).toBe(4 * 1800);
+    expect(saleValue({ character: 'ECL', variant: 'GOLD' })).toBe(4 * 900);
   });
 
-  it('prices boxes at three hours of income with a minimum', () => {
-    expect(paidBoxPrice(0)).toBe(100_000);
-    expect(paidBoxPrice(100)).toBe(1_080_000);
+  it('prices boxes at 45 minutes of income with a minimum', () => {
+    expect(paidBoxPrice(0)).toBe(12_000);
+    expect(paidBoxPrice(5)).toBe(13_500);
+    expect(paidBoxPrice(100)).toBe(270_000);
+  });
+
+  it('never makes a profit, on average, from opening boxes and selling everything', () => {
+    /** What a box returns on average, in coins, with the items used at `rate`. */
+    const worth = (rate: number, guaranteed: boolean) =>
+      dropOdds(0, guaranteed).reduce((total, { key, chance }) => {
+        if (key === 'HOURS') return total + chance * rate * 7200;
+        if (key === 'DOUBLE') return total + chance * rate * 900;
+        if (key === 'LUCKY_BOX') return total;
+        const resale = variantOdds(0).reduce(
+          (sum, variant) =>
+            sum + variant.chance * saleValue({ character: key, variant: variant.key }),
+          0,
+        );
+        return total + chance * resale;
+      }, 0);
+    const lucky = dropOdds(0, false).find(({ key }) => key === 'LUCKY_BOX')!.chance;
+    for (const rate of [0, 2, 4.4, 5, 20, 120, 5000]) {
+      const average = (worth(rate, false) + lucky * worth(rate, true)) / (1 + lucky);
+      expect(average).toBeLessThan(paidBoxPrice(rate));
+    }
   });
 
   it('accepts a burst of taps and then five per second', () => {

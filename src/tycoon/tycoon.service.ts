@@ -8,7 +8,7 @@ import { type BadgeKey, earnedBadges, unlockedBy } from './badges.js';
 import {
   type AutoSellMode,
   type BagItem,
-  BOX_BATCH,
+  type BoxBatch,
   DOUBLE_MS,
   HOURS_ITEM_SECONDS,
   PAID_BOX_PRICE,
@@ -191,13 +191,13 @@ export class TycoonService {
   }
 
   /** Needs the coins for all of them, but charges only those that fit in the lair. */
-  openBatch(userId: string, revision: number) {
+  openBatch(userId: string, revision: number, count: BoxBatch) {
     return this.act(userId, revision, async (turn) => {
       const { player } = turn;
       if (player.units.length >= slotsOf(player)) throw refuse('NO_FREE_SLOT', 'No free slot');
-      pay(player, BOX_BATCH * PAID_BOX_PRICE);
-      const rewards = await this.openAll(turn, BOX_BATCH);
-      player.coins += BigInt((BOX_BATCH - rewards.length) * PAID_BOX_PRICE);
+      pay(player, count * PAID_BOX_PRICE);
+      const rewards = await this.openAll(turn, count);
+      player.coins += BigInt((count - rewards.length) * PAID_BOX_PRICE);
       return { rewards };
     });
   }
@@ -244,17 +244,17 @@ export class TycoonService {
     });
   }
 
-  useItem(userId: string, revision: number, item: BagItem) {
+  useItem(userId: string, revision: number, item: BagItem, count: number) {
     return this.act(userId, revision, ({ player, now }) => {
       const column = item === 'DOUBLE' ? 'doubleItems' : 'hoursItems';
-      if (player[column] < 1) throw refuse('NO_ITEM', 'The item is not in the backpack');
-      player[column]--;
+      if (player[column] < count) throw refuse('NO_ITEM', 'Not that many in the backpack');
+      player[column] -= count;
       if (item === 'DOUBLE') {
         const from = Math.max(now.getTime(), player.doubleUntil?.getTime() ?? 0);
-        player.doubleUntil = new Date(from + DOUBLE_MS);
+        player.doubleUntil = new Date(from + count * DOUBLE_MS);
         return {};
       }
-      const earned = Math.round(playerRate(player) * HOURS_ITEM_SECONDS);
+      const earned = Math.round(playerRate(player) * HOURS_ITEM_SECONDS * count);
       player.coins += BigInt(earned);
       return { earned };
     });

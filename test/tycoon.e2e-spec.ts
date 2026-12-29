@@ -194,6 +194,23 @@ describe('Nexo Tycoon', () => {
     expect((await play('items/HOURS/use')).body.code).toBe('NO_ITEM');
   });
 
+  it('uses several items at once, but never more than there are', async () => {
+    await addUnit('GOYO');
+    await setPlayer('"doubleItems" = 5, "hoursItems" = 4');
+    const { state: doubled } = (await play('items/DOUBLE/use', { count: 4 })).body;
+    const minutes = (Date.parse(doubled.doubleUntil) - Date.parse(doubled.now)) / 60_000;
+    expect(minutes).toBe(60);
+    const hours = await play('items/HOURS/use', { count: 3 });
+    expect(hours.body.earned).toBe(3 * 120 * 7200);
+    expect(hours.body.state.bag).toEqual({ DOUBLE: 1, HOURS: 1 });
+    const refused = await play('items/HOURS/use', { count: 2 });
+    expect(refused.body.code).toBe('NO_ITEM');
+    expect((await state()).bag).toEqual({ DOUBLE: 1, HOURS: 1 });
+    for (const count of [0, -1, 1.5, '2', 1e9]) {
+      expect((await play('items/HOURS/use', { count })).status).toBe(400);
+    }
+  });
+
   it('makes the next box a sure character after a lucky box', async () => {
     await state();
     await setPlayer('guaranteed = false, coins = 1000000');
@@ -341,7 +358,7 @@ describe('Nexo Tycoon', () => {
     beforeEach(() => state());
 
     it('cost ten times as much and tell what each one gave', async () => {
-      expect((await state()).boxBatch).toBe(10);
+      expect(await state()).toMatchObject({ boxBatch: 10, boxBatches: [10, 100] });
       await setPlayer('coins = 130000, guaranteed = false');
       // A lucky box, the character it makes sure, an x2 and then ECL.
       t.dice.next(0.6, 0, 0, 0.3);
@@ -391,6 +408,27 @@ describe('Nexo Tycoon', () => {
       const next = await play('boxes/batch');
       expect(next.body.rewards).toHaveLength(10);
       expect(next.body.state).toMatchObject({ coins: 18_000, slots: { used: 1 } });
+    });
+
+    it('can be a hundred, with the same rules', async () => {
+      await play('auto-sell', { mode: 'REPEATED', versions: [] });
+      await setPlayer('coins = 1199999, guaranteed = false');
+      expect((await play('boxes/batch', { count: 100 })).body.code).toBe('NOT_ENOUGH_COINS');
+      await setPlayer('coins = 1200000');
+      for (let i = 0; i < 100; i++) t.dice.next(0.62, 0);
+      const { body } = await play('boxes/batch', { count: 100 });
+      expect(body.rewards).toHaveLength(100);
+      // 99 repeated ones were sold at once.
+      expect(body.state).toMatchObject({ coins: 99 * 1800, slots: { used: 1 } });
+      expect((await play('boxes/batch', { count: 50 })).status).toBe(400);
+    });
+
+    it('of a hundred give the coins back when the slots run out', async () => {
+      await setPlayer('coins = 1200000, guaranteed = false');
+      for (let i = 0; i < 100; i++) t.dice.next(0.62, 0);
+      const { body } = await play('boxes/batch', { count: 100 });
+      expect(body.rewards).toHaveLength(10);
+      expect(body.state).toMatchObject({ coins: 90 * 12_000, slots: { used: 10 } });
     });
 
     it('need the coins for all ten', async () => {

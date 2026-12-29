@@ -157,11 +157,11 @@ coins are fictional. Members only: the admin account gets 403.
 | `POST /tycoon/collect`        | `{ revision }`                 | `collected`                                                                                                                       |
 | `POST /tycoon/taps`           | `{ revision, taps }`           | `taps` counted, `earned`                                                                                                          |
 | `POST /tycoon/boxes`          | `{ revision, payment }`        | `reward`                                                                                                                          |
-| `POST /tycoon/boxes/batch`    | `{ revision }`                 | `rewards`: ten paid boxes, fewer if the slots run out                                                                             |
+| `POST /tycoon/boxes/batch`    | `{ revision, count? }`         | `rewards`: 10 (default) or 100 paid boxes, fewer if the slots run out                                                             |
 | `POST /tycoon/units/:id/sell` | `{ revision }`                 | `earned`                                                                                                                          |
 | `POST /tycoon/auto-sell`      | `{ revision, mode, versions }` |                                                                                                                                   |
 | `POST /tycoon/upgrades/:key`  | `{ revision }`                 |                                                                                                                                   |
-| `POST /tycoon/items/:key/use` | `{ revision }`                 | `earned`, only for `HOURS`                                                                                                        |
+| `POST /tycoon/items/:key/use` | `{ revision, count? }`         | `earned`, only for `HOURS`; uses `count` items, 1 by default                                                                      |
 
 Each tap takes a minute off the free box and pays 200 % of the income of a
 second. They are sent in groups of up to 50, and only five per second count.

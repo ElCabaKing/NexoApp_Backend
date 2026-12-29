@@ -3,7 +3,7 @@ import { type BadgeChoice, type BadgeLevel, earnedBadges, shownBadge } from './b
 import {
   type AutoSellMode,
   type BagItem,
-  BOX_BATCH,
+  BOX_BATCHES,
   type Character,
   type Item,
   keysOf,
@@ -100,7 +100,9 @@ export function toStateView(player: Player, now: Date) {
     doubleUntil: player.doubleUntil,
     freeBoxAt: player.freeBoxAt,
     paidBoxPrice: PAID_BOX_PRICE,
-    boxBatch: BOX_BATCH,
+    /** The smallest one, for pages published before there were several. */
+    boxBatch: BOX_BATCHES[0],
+    boxBatches: BOX_BATCHES,
     /** What one tap gives, without x2, and how many count. */
     tap: { coins: rate * TAP_INCOME_SECONDS, skipMs: TAP_SKIP_MS, perSecond: TAPS_PER_SECOND },
     guaranteed: player.guaranteed,

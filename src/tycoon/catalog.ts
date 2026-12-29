@@ -58,7 +58,8 @@ export const HOURS_ITEM_SECONDS = 2 * 3600;
 /** Fixed: it does not depend on the income. */
 export const PAID_BOX_PRICE = 12_000;
 /** How many paid boxes can be opened at once. */
-export const BOX_BATCH = 10;
+export const BOX_BATCHES = [10, 100] as const;
+export type BoxBatch = (typeof BOX_BATCHES)[number];
 /** Selling characters alone must not pay for the boxes; see rules.spec.ts. */
 export const SALE_SECONDS = 15 * 60;
 

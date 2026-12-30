@@ -149,6 +149,12 @@ model Invitation {
   @@index([email])
 }
 
+/// One row, or none while the switch was never used. See src/site.
+model Site {
+  id     Int     @id @default(1)
+  closed Boolean
+}
+
 model EmailTemplate {
   key         String   @id
   subject     String

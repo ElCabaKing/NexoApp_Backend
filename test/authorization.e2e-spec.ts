@@ -17,6 +17,8 @@ describe('admin routes', () => {
     ['post', '/admin/invitations'],
     ['post', `/admin/invitations/${ID}/resend`],
     ['delete', `/admin/invitations/${ID}`],
+    ['get', '/admin/site'],
+    ['put', '/admin/site'],
     ['get', '/admin/email-templates'],
     ['get', '/admin/email-templates/invitation'],
     ['put', '/admin/email-templates/invitation'],

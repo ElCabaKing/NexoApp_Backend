@@ -66,7 +66,7 @@ export async function query(sql: string, values: unknown[] = []) {
 
 export async function resetDatabase(): Promise<void> {
   await query(
-    'TRUNCATE "User", "RefreshToken", "Invitation", "EmailTemplate", "TycoonPlayer" CASCADE',
+    'TRUNCATE "User", "RefreshToken", "Invitation", "EmailTemplate", "TycoonPlayer", "Site" CASCADE',
   );
 }
 

@@ -1,5 +1,6 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { SiteService } from '../site/site.service.js';
 import { PasswordService } from './password.service.js';
 import { type Session, SessionsService } from './sessions.service.js';
 
@@ -9,6 +10,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly passwords: PasswordService,
     private readonly sessions: SessionsService,
+    private readonly site: SiteService,
   ) {}
 
   async login(email: string, password: string): Promise<Session> {
@@ -18,6 +20,7 @@ export class AuthService {
     if (!user || !user.active || !matches) {
       throw new UnauthorizedException('Invalid email or password');
     }
+    await this.site.assertOpenFor(user.role);
     return this.sessions.start(user);
   }
 }

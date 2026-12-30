@@ -1,14 +1,4 @@
-import {
-  Body,
-  Controller,
-  Get,
-  HttpCode,
-  Post,
-  Req,
-  Res,
-  UnauthorizedException,
-  UseGuards,
-} from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import type { UserView } from '../users/user.view.js';
@@ -41,9 +31,7 @@ export class AuthController {
   @Post('refresh')
   @HttpCode(200)
   async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const token = this.cookie.read(req);
-    if (!token) throw new UnauthorizedException('Invalid session');
-    return this.cookie.send(res, await this.sessions.rotate(token));
+    return this.cookie.send(res, await this.sessions.rotate(this.cookie.read(req)));
   }
 
   @Public()

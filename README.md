@@ -93,6 +93,14 @@ adjust.
 
 No CORS headers are sent: the web app must call the API on its own origin.
 
+## Closing the site
+
+The admin can close the whole app from the web, or with `PUT /api/admin/site`.
+While closed, every route answers 503 with code `SITE_CLOSED` to everybody but the
+admin account. `/health` and logout keep working, wrong credentials still get 401,
+and the admin can always sign in to open it again. No data or session is lost. If
+the admin account is unreachable, empty the `Site` table to open the app.
+
 ## Email templates
 
 The admin edits them in the app, or through `/api/admin/email-templates`. They
@@ -131,6 +139,8 @@ Admin only:
 | `POST /admin/invitations`                  | `{ email }`                      | `invitation` (201), 409 if registered or invited                                    |
 | `POST /admin/invitations/:id/resend`       |                                  | `invitation`, with a new link. The previous one stops working unless the send fails |
 | `DELETE /admin/invitations/:id`            |                                  | 204                                                                                 |
+| `GET /admin/site`                          |                                  | `{ closed }`                                                                        |
+| `PUT /admin/site`                          | `{ closed }`                     | `{ closed }`                                                                        |
 | `GET /admin/email-templates`               |                                  | `template[]`                                                                        |
 | `GET /admin/email-templates/:key`          |                                  | `template`                                                                          |
 | `PUT /admin/email-templates/:key`          | `{ subject, html, text }`        | `template`                                                                          |

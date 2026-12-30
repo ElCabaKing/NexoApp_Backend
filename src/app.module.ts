@@ -8,6 +8,7 @@ import { ExpensesModule } from './expenses/expenses.module.js';
 import { InvitationsModule } from './invitations/invitations.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { PlansModule } from './plans/plans.module.js';
+import { SiteModule } from './site/site.module.js';
 import { StatsModule } from './stats/stats.module.js';
 import { TycoonModule } from './tycoon/tycoon.module.js';
 import { MembersModule } from './users/members.module.js';
@@ -19,6 +20,7 @@ export class AppModule {
       module: AppModule,
       imports: [
         CoreModule.register(config),
+        SiteModule,
         AuthModule,
         MembersModule,
         TycoonModule,

@@ -5,6 +5,7 @@ import { Clock } from '../clock/clock.js';
 import { hashToken, randomToken } from '../common/token.js';
 import type { Prisma, User } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { SiteService, siteClosed } from '../site/site.service.js';
 import { toUserView, type UserView } from '../users/user.view.js';
 
 export const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -25,6 +26,7 @@ export class SessionsService {
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
     private readonly clock: Clock,
+    private readonly site: SiteService,
   ) {}
 
   /** Opens a new token family, as on login; inside a transaction if one is given. */
@@ -32,9 +34,12 @@ export class SessionsService {
     return this.issue(db, user, randomUUID());
   }
 
-  async rotate(token: string): Promise<Session> {
-    const found = await this.find(token);
-    if (!found) throw invalid();
+  async rotate(token: string | undefined): Promise<Session> {
+    // While closed, whoever is not the admin is told so instead of being sent to sign in.
+    const closed = await this.site.isClosed();
+    const refused = () => (closed ? siteClosed() : invalid());
+    const found = token && (await this.find(token));
+    if (!found) throw refused();
 
     // Failures are returned, not thrown, so that a revocation is committed.
     const outcome = await this.prisma.$transaction(async (tx) => {
@@ -51,6 +56,8 @@ export class SessionsService {
         return 'invalid';
       }
       if (current.expiresAt <= now || !current.user.active) return 'invalid';
+      // The token stays unused, so the session is still there when it opens again.
+      if (closed && current.user.role !== 'ADMIN') return 'invalid';
       if (current.rotatedAt) {
         if (now.getTime() - current.rotatedAt.getTime() <= REUSE_GRACE_MS) return 'conflict';
         const successorUsed = await tx.refreshToken.count({
@@ -75,7 +82,7 @@ export class SessionsService {
       return this.issue(tx, current.user, current.familyId);
     });
 
-    if (outcome === 'invalid') throw invalid();
+    if (outcome === 'invalid') throw refused();
     if (outcome === 'conflict') {
       throw new ConflictException({
         statusCode: 409,

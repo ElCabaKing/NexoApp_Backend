@@ -193,6 +193,32 @@ client should load the state again. Other refusals are `409` too:
 `BOX_NOT_READY`, `NOT_ENOUGH_COINS`, `NO_FREE_SLOT`, `MAX_LEVEL`, `NO_ITEM`,
 `NOT_DISCOVERED`, `NOT_EARNED`.
 
+### Asalto a la guarida
+
+An asynchronous duel between members with the characters of Nexo Tycoon. Members only.
+
+| Route                      | Body                    | Response                                                         |
+| -------------------------- | ----------------------- | ---------------------------------------------------------------- |
+| `GET /assault`             |                         | the state: roster, defence, rivals, ranking, champions, battles  |
+| `PUT /assault/defense`     | `{ team }`              | the state                                                        |
+| `POST /assault/battles`    | `{ id, rivalId, team }` | `{ battle, state }`                                              |
+| `GET /assault/battles/:id` |                         | `battle`, with both teams and every turn, only for who fought it |
+
+A `team` is three different characters in the order they fight. Any character ever
+discovered can be used, in its best version, even if every copy was sold; coins and
+slots are never touched. Rivals see who defends, not the order.
+
+The rules are in `src/assault/fight.ts` and involve no chance. A test plays every team
+against every other one and fails if a character wins too much or too little, so run
+`npm test` after changing a number, and update the texts of the web app.
+
+There are three attacks per day, and a rival can be beaten once a day; both are renewed
+at midnight in Ecuador. Winning an attack gives 3 points and holding a defence 1. The
+ranking is computed from the battles of the week, which starts on Monday; `champions`
+are last week's best. The `id` of a battle comes from the client, so repeating a request
+answers with the same battle. Refusals are `409`: `NO_DEFENSE`, `NO_ATTACKS_LEFT`,
+`ALREADY_BEATEN`, `NOT_DISCOVERED`.
+
 ### Plans, expenses and notifications
 
 Members only: the admin account gets 403. Every change to plans or expenses

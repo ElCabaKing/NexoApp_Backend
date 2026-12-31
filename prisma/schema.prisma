@@ -37,6 +37,9 @@ model User {
   invitations   Invitation[]
   templateEdits EmailTemplate[]
   tycoon        TycoonPlayer?
+  defense       AssaultDefense?
+  assaults      AssaultBattle[] @relation("attacker")
+  sieges        AssaultBattle[] @relation("defender")
 
   events          Event[]
   attendances     Attendance[]
@@ -112,6 +115,31 @@ model TycoonDiscovery {
   player TycoonPlayer @relation(fields: [userId], references: [userId], onDelete: Cascade)
 
   @@id([userId, character, variant])
+}
+
+/// Who guards the lair of a member. Rules in src/assault.
+model AssaultDefense {
+  userId String   @id @db.Uuid
+  // Three characters, in the order they fight.
+  team   String[]
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// The id comes from the client; see AssaultService.attack.
+model AssaultBattle {
+  id         String   @id @db.Uuid
+  attackerId String   @db.Uuid
+  defenderId String   @db.Uuid
+  createdAt  DateTime
+  won        Boolean
+  // Both teams and every turn, to watch it again whatever the rules become.
+  replay     Json
+
+  attacker User @relation("attacker", fields: [attackerId], references: [id], onDelete: Cascade)
+  defender User @relation("defender", fields: [defenderId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
 }
 
 model RefreshToken {
@@ -286,6 +314,7 @@ enum NotificationKind {
   SETTLEMENT
   SETTLEMENT_REMOVED
   COLLECTION
+  ASSAULT
 }
 
 /// One row per person who is told.
@@ -294,7 +323,7 @@ model Notification {
   userId    String           @db.Uuid
   actorId   String           @db.Uuid
   kind      NotificationKind
-  /// The title or question it is about, an amount in cents, or nothing.
+  /// The title or question it is about, an amount in cents, HELD or LOST for a defence, or nothing.
   subject   String
   createdAt DateTime
   readAt    DateTime?

@@ -1,4 +1,5 @@
 import { type DynamicModule, Module } from '@nestjs/common';
+import { AssaultModule } from './assault/assault.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import type { AppConfig } from './config/env.js';
 import { CoreModule } from './core.module.js';
@@ -24,6 +25,7 @@ export class AppModule {
         AuthModule,
         MembersModule,
         TycoonModule,
+        AssaultModule,
         PlansModule,
         ExpensesModule,
         StatsModule,

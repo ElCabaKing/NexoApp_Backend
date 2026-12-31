@@ -3,10 +3,11 @@ import { Clock } from '../clock/clock.js';
 import type { AssaultBattle, Prisma } from '../generated/prisma/client.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { type Character, CHARACTERS, keysOf, type Variant, VARIANTS } from '../tycoon/catalog.js';
+import type { Character } from '../tycoon/catalog.js';
+import { FOUND, rosterOf } from '../tycoon/roster.js';
 import { ACTIVE_MEMBER } from '../users/person.js';
 import type { AttackDto } from './assault.dto.js';
-import { dayStart, nextDay, weekStart } from './calendar.js';
+import { dayStart, nextDay, weekStart } from '../clock/calendar.js';
 import { fight, type Fighter, statsOf, type Turn } from './fight.js';
 import { leadersOf, scoresOf } from './ranking.js';
 
@@ -16,26 +17,6 @@ const LISTED_BATTLES = 15;
 type Refusal = 'NO_DEFENSE' | 'NO_ATTACKS_LEFT' | 'ALREADY_BEATEN' | 'NOT_DISCOVERED';
 const refuse = (code: Refusal, message: string) =>
   new ConflictException({ statusCode: 409, code, message });
-
-type Found = { userId: string; character: string; variant: string };
-const FOUND = { userId: true, character: true, variant: true } as const;
-
-/** Every character somebody ever obtained, in their best version. */
-function rosterOf(userId: string, discoveries: Found[]): Map<Character, Fighter> {
-  const mine = new Set(
-    discoveries
-      .filter((found) => found.userId === userId)
-      .map(({ character, variant }) => `${character}:${variant}`),
-  );
-  const best = (character: Character): Variant | undefined =>
-    keysOf(VARIANTS).findLast((variant) => mine.has(`${character}:${variant}`));
-  return new Map(
-    keysOf(CHARACTERS).flatMap((character) => {
-      const variant = best(character);
-      return variant ? [[character, { character, variant }] as const] : [];
-    }),
-  );
-}
 
 function teamFrom(roster: Map<Character, Fighter>, characters: string[]): Fighter[] {
   return characters.map((character) => {

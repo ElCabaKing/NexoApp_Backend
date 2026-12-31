@@ -1,6 +1,6 @@
 import { dayStart, nextDay, weekStart } from './calendar.js';
 
-describe('assault calendar', () => {
+describe('game calendar', () => {
   it('changes the day at midnight in Ecuador', () => {
     const late = new Date('2026-12-31T04:59:59Z');
     expect(dayStart(late)).toEqual(new Date('2026-12-30T05:00:00Z'));

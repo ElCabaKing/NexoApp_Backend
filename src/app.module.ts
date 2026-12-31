@@ -11,6 +11,7 @@ import { NotificationsModule } from './notifications/notifications.module.js';
 import { PlansModule } from './plans/plans.module.js';
 import { SiteModule } from './site/site.module.js';
 import { StatsModule } from './stats/stats.module.js';
+import { TowerModule } from './tower/tower.module.js';
 import { TycoonModule } from './tycoon/tycoon.module.js';
 import { MembersModule } from './users/members.module.js';
 
@@ -26,6 +27,7 @@ export class AppModule {
         MembersModule,
         TycoonModule,
         AssaultModule,
+        TowerModule,
         PlansModule,
         ExpensesModule,
         StatsModule,

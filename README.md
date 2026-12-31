@@ -219,6 +219,33 @@ are last week's best. The `id` of a battle comes from the client, so repeating a
 answers with the same battle. Refusals are `409`: `NO_DEFENSE`, `NO_ATTACKS_LEFT`,
 `ALREADY_BEATEN`, `NOT_DISCOVERED`.
 
+### La Torre Oscura
+
+A roguelike climb with references to Middle-earth, played with the characters of Nexo
+Tycoon. Members only.
+
+| Route                         | Body                   | Response                                                                         |
+| ----------------------------- | ---------------------- | -------------------------------------------------------------------------------- |
+| `GET /tower`                  |                        | the state: week, roster, run in progress, bosses beaten, upgrades, ranking       |
+| `POST /tower/runs`            | `{ team }`             | `{ id, setup }`. Gives up the run in progress                                    |
+| `POST /tower/runs/:id/finish` | `{ rules, decisions }` | `{ result: { won, floor, score }, state }`. An unfinished run counts as given up |
+| `POST /tower/boons`           | `{ week, boon }`       | the state                                                                        |
+
+`src/tower/engine` holds the rules: pure, seeded and without chance outside the seed.
+The web app plays a run with a copy of it and sends only the decisions; the server plays
+them again and computes the result, so a made-up score is impossible. Decisions that do
+not fit answer 400. A player could still look ahead with the seed: accepted among friends.
+
+After changing anything in that folder, raise `RULES`, run `npm run tower:sync` in the web
+app and publish both. Runs started with other rules are dropped, and an outdated client
+gets 409 `OUTDATED_RULES`.
+
+A season is four weeks from Monday in Ecuador, the first one from 2026-12-28, each with
+its boss: the Balrog, the Witch-king, Sauron, and Morgoth with Ungoliant. Beating one
+offers three upgrades, of which one is kept for the rest of the season; the one of the
+fourth week is for the next season. The ranking takes the best run of the week. Other
+refusals are `409`: `NOT_DISCOVERED`, `NOT_OFFERED`.
+
 ### Plans, expenses and notifications
 
 Members only: the admin account gets 403. Every change to plans or expenses

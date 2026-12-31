@@ -38,6 +38,8 @@ model User {
   templateEdits EmailTemplate[]
   tycoon        TycoonPlayer?
   defense       AssaultDefense?
+  towerRuns     TowerRun[]
+  towerBoons    TowerBoon[]
   assaults      AssaultBattle[] @relation("attacker")
   sieges        AssaultBattle[] @relation("defender")
 
@@ -140,6 +142,40 @@ model AssaultBattle {
   defender User @relation("defender", fields: [defenderId], references: [id], onDelete: Cascade)
 
   @@index([createdAt])
+}
+
+/// One climb of La Torre Oscura. The rules are in src/tower/engine.
+model TowerRun {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  // Weeks since the first season.
+  week       Int
+  // The version of the rules it started with.
+  rules      Int
+  // Everything the engine needs to play it again.
+  setup      Json
+  startedAt  DateTime
+  // Null while it is being played; at most one per person is.
+  finishedAt DateTime?
+  won        Boolean   @default(false)
+  floor      Int       @default(0)
+  score      Int       @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([week, score])
+  @@index([userId, week])
+}
+
+/// The upgrade chosen for beating the boss of a week.
+model TowerBoon {
+  userId String @db.Uuid
+  week   Int
+  boon   String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, week])
 }
 
 model RefreshToken {
@@ -315,6 +351,7 @@ enum NotificationKind {
   SETTLEMENT_REMOVED
   COLLECTION
   ASSAULT
+  TOWER
 }
 
 /// One row per person who is told.
@@ -323,7 +360,7 @@ model Notification {
   userId    String           @db.Uuid
   actorId   String           @db.Uuid
   kind      NotificationKind
-  /// The title or question it is about, an amount in cents, HELD or LOST for a defence, or nothing.
+  /// The title or question it is about, an amount in cents, HELD or LOST for a defence, 1 to 4 for a boss of the tower, or nothing.
   subject   String
   createdAt DateTime
   readAt    DateTime?
